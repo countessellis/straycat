@@ -73,6 +73,7 @@ impl StrayWebSocket {
       }
       match socket.read() {
         Ok(Message::Text(text)) => {
+          if cfg.show_frames { eprintln!("[TEXT {}B]", text.len()); }
           if cfg.pretty {
             println!("{}",Self::format_json_stream(&text));
           } else {
@@ -80,12 +81,23 @@ impl StrayWebSocket {
           }
         },
         Ok(Message::Binary(data)) => {
+          if cfg.show_frames { eprintln!("[BINARY {}B]", data.len()); }
           let mut stdout = io::stdout().lock();
           stdout.write_all(&data)?;
           stdout.flush()?;
         },
-        Ok(Message::Close(_)) => break,
-        Ok(_) => {},
+        Ok(Message::Ping(data)) => if cfg.show_frames { eprintln!("[PING {}B]", data.len()); },
+        Ok(Message::Pong(data)) => if cfg.show_frames { eprintln!("[PONG {}B]", data.len()); },
+        Ok(Message::Close(frame)) => {
+          if cfg.show_frames {
+            match frame {
+              Some(ref cf) => eprintln!("[CLOSE {} {}]", u16::from(cf.code), cf.reason),
+              None => eprintln!("[CLOSE]"),
+            }
+          }
+          break;
+        },
+        Ok(Message::Frame(_)) => if cfg.show_frames { eprintln!("[FRAME]"); },
         Err(WsError::Io(ref e)) if e.kind() == ErrorKind::WouldBlock || e.kind() == ErrorKind::TimedOut => {},
         Err(e) => return Err(e.into()),
       }

@@ -12,24 +12,25 @@ use crate::defaults::*;
 
 #[derive(Debug,Clone)]
 pub struct StrayConfig {
-  pub target:     String,
-  pub url:        String,
-  pub port:       u16,
-  pub ip_version: u8,
-  pub source:     Option<String>,
-  pub unix:       Option<String>,
-  pub secure:     bool,
-  pub listen:     bool,
-  pub keep_open:  bool,
-  pub execute:    Option<String>,
-  pub exec_args:  Option<String>,
-  pub web_method: String,
-  pub web_head:   bool,
-  pub headers:    Vec<(String, String)>,
-  pub binary:     bool,
-  pub crlf:       bool,
-  pub verbose:    bool,
-  pub pretty:     bool,
+  pub target:      String,
+  pub url:         String,
+  pub port:        u16,
+  pub ip_version:  u8,
+  pub source:      Option<String>,
+  pub unix:        Option<String>,
+  pub secure:      bool,
+  pub listen:      bool,
+  pub keep_open:   bool,
+  pub execute:     Option<String>,
+  pub exec_args:   Option<String>,
+  pub web_method:  String,
+  pub web_head:    bool,
+  pub headers:     Vec<(String, String)>,
+  pub binary:      bool,
+  pub show_frames: bool,
+  pub crlf:        bool,
+  pub verbose:     bool,
+  pub pretty:      bool,
 }
 
 impl fmt::Display for StrayConfig {
@@ -42,22 +43,23 @@ impl fmt::Display for StrayConfig {
             Stray Config 
   -----------------------------------
 
-    Target:     {}
-    URL:        {}
-    Port:       {}
-    IP Version: {}
-    Source:     {}
-    Unix:       {}
-    Secure:     {}
-    Listen:     {}
-    Keep Open:  {}
-    Execute:    {} {}
-    Web Method: {}
-    Web Head:   {}
-    Binary:     {}
-    CRLF:       {}
-    Verbose:    {}
-    Pretty:     {}
+    Target:      {}
+    URL:         {}
+    Port:        {}
+    IP Version:  {}
+    Source:      {}
+    Unix:        {}
+    Secure:      {}
+    Listen:      {}
+    Keep Open:   {}
+    Execute:     {} {}
+    Web Method:  {}
+    Web Head:    {}
+    Binary:      {}
+    Show Frames: {}
+    CRLF:        {}
+    Verbose:     {}
+    Pretty:      {}
 
     Headers:
 
@@ -80,6 +82,7 @@ impl fmt::Display for StrayConfig {
   self.web_method,
   self.web_head,
   self.binary,
+  self.show_frames,
   self.crlf,
   self.verbose,
   self.pretty,
@@ -245,7 +248,14 @@ impl StrayConfig {
         web_head.to_lowercase().parse::<bool>().unwrap_or(DEFAULT_STRAY_WEB_HEAD)
       },
       headers: Vec::new(),
-      binary: false,
+      binary: {
+        let binary: String = config.get("stray_ws_binary");
+        binary.to_lowercase().parse::<bool>().unwrap_or(DEFAULT_STRAY_WS_BINARY)
+      },
+      show_frames: {
+        let show_frames: String = config.get("stray_ws_show_frames");
+        show_frames.to_lowercase().parse::<bool>().unwrap_or(DEFAULT_STRAY_WS_SHOW_FRAMES)
+      },
       crlf: {
         let crlf: String = config.get("crlf");
         crlf.to_lowercase().parse::<bool>().unwrap_or(DEFAULT_STRAY_CRLF)

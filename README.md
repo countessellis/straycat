@@ -23,6 +23,8 @@ Usage: straycat [(OPTIONS)]
 
 Options:
 
+  Flags and Options:
+
   -4                                   Use IPv4 addresses only.
   -6                                   Use IPv6 addresses only.
   -C                                   Send CRLF as line-ending.
@@ -34,11 +36,25 @@ Options:
   -U <PATH>                            Specify a UNIX socket file instead of a network connection.
   -v                                   Output verbose output for connection.
 
+ General Actions:
+
   --mode <MODE>                        Mode to run in (default: batch, choices: batch, interactive, help)
   --target <MODE>                      Target to connect to, either a URL, a hostname, or a hostname:port pair.
   --port <MODE>                        Target port to connect to.
   --secure <true/false>                Use TLS to connect (default: false)
   --pretty <MODE>                      Enable pretty print of JSON coming from target (default: false)
+
+ Stray Web Servers:
+
+  --head                               Only return the HTTP or HTTPS header, not the body.
+  --request <METHOD>                   For HTTP and HTTPS requests, use <METHOD> (default: GET)
+
+ Stray Websockets:
+
+  --binary                             For websocket requests, end data as binary instead of text.
+  --show-frames                        For websocket requests, prefix received frames with metadate.
+
+ App Level:
 
   --verbose <true/false>               Enable or disable logging (default: false)
   --debug <true/false>                 Enable or disable debug level logging (default: false)
