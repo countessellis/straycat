@@ -27,6 +27,9 @@ pub(crate) fn init() -> Config {
       "target".to_string(),
       "port".to_string(),
     ],
+    switches: HashMap::from([
+      ("--head".to_string(),ConfigFlag::new("stray_web_head",false,Some("true"))),
+    ]),
     flags: HashMap::from([
       ("-4".to_string(),ConfigFlag::new("stray_ip_version",false,Some("4"))),
       ("-6".to_string(),ConfigFlag::new("stray_ip_version",false,Some("6"))),

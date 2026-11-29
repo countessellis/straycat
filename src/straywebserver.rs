@@ -24,7 +24,11 @@ impl StrayWebServer {
     };
     let mut body = Vec::new();
     if !io::stdin().is_terminal() { io::stdin().read_to_end(&mut body)?; }
-    let method = if body.is_empty() { "GET" } else { "POST" };
+    let mut method = cfg.web_method.trim().to_ascii_uppercase();
+    if method.is_empty() { method = "GET".to_string(); }
+    let is_head = cfg.web_head || method == "HEAD";
+    if !is_head && !io::stdin().is_terminal() { io::stdin().read_to_end(&mut body)?; }
+    if !body.is_empty() && method == "GET" { method = "POST".to_string(); }
     let mut stream = StrayStream::connect(cfg)?;
     log::info!("Connected: {stream}");
     if cfg.verbose {
@@ -67,6 +71,13 @@ impl StrayWebServer {
         }
       }
       if let Some((key,value)) = line.split_once(':') && key.trim().eq_ignore_ascii_case("transfer-encoding") && value.to_ascii_lowercase().contains("chunked") { is_chunked = true; }
+    }
+    if is_head {
+      let mut stdout = io::stdout().lock();
+      stdout.write_all(header_bytes)?;
+      stdout.write_all(b"\r\n\r\n")?;
+      stdout.flush()?;
+      return Ok(());
     }
     let body = if is_chunked {
       Self::decode_chunked(body_bytes)?

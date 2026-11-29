@@ -23,6 +23,8 @@ pub struct StrayConfig {
   pub keep_open:  bool,
   pub execute:    Option<String>,
   pub exec_args:  Option<String>,
+  pub web_method: String,
+  pub web_head:   bool,
   pub headers:    Vec<(String, String)>,
   pub binary:     bool,
   pub crlf:       bool,
@@ -50,6 +52,8 @@ impl fmt::Display for StrayConfig {
     Listen:     {}
     Keep Open:  {}
     Execute:    {} {}
+    Web Method: {}
+    Web Head:   {}
     Binary:     {}
     CRLF:       {}
     Verbose:    {}
@@ -73,6 +77,8 @@ impl fmt::Display for StrayConfig {
   self.keep_open,
   match self.execute   { Some(ref execute) => execute.as_str(), None => "None" },
   match self.exec_args { Some(ref exec_args) => exec_args.as_str(), None => "None" },
+  self.web_method,
+  self.web_head,
   self.binary,
   self.crlf,
   self.verbose,
@@ -230,6 +236,14 @@ impl StrayConfig {
           }
         } else { None }
       },
+      web_method: {
+        let web_method: String = config.get("request");
+        if web_method.is_empty() { DEFAULT_STRAY_WEB_METHOD.to_string() } else { web_method }
+      },
+      web_head: {
+        let web_head: String = config.get("stray_web_head");
+        web_head.to_lowercase().parse::<bool>().unwrap_or(DEFAULT_STRAY_WEB_HEAD)
+      },
       headers: Vec::new(),
       binary: false,
       crlf: {
@@ -241,8 +255,8 @@ impl StrayConfig {
         verbose.to_lowercase().parse::<bool>().unwrap_or(DEFAULT_STRAY_VERBOSE)
       },
       pretty: {
-        let verbose: String = config.get("pretty");
-        verbose.to_lowercase().parse::<bool>().unwrap_or(DEFAULT_STRAY_PRETTY)
+        let pretty: String = config.get("pretty");
+        pretty.to_lowercase().parse::<bool>().unwrap_or(DEFAULT_STRAY_PRETTY)
       },
     }
   }

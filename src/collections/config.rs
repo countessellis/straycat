@@ -16,6 +16,7 @@ pub struct Configurator {
   pub file:      Option<(String,String)>,
   pub ignore:    Vec<String>,
   pub arguments: Vec<String>,
+  pub switches:  HashMap<String,ConfigFlag>,
   pub flags:     HashMap<String,ConfigFlag>,
 }
 
@@ -33,7 +34,18 @@ impl Configurator {
       match arg.as_str() {
         option if self.ignore.contains(&option.to_string()) => {},
         option if option.starts_with("--") => {
-          if let Some(option) = option.strip_prefix("--") {
+          if let Some(switch) = self.switches.get(&option.to_string()) {
+            if switch.arg {
+              match args.next() {
+                Some(value) => { config.set(&switch.key,&value.to_string()); },
+                None => {},
+              }
+            } else if let Some(ref value) = switch.value {
+              config.set(&switch.key,&value);
+            } else {
+              config.set(&switch.key,&"true".to_string());
+            }
+          } else if let Some(option) = option.strip_prefix("--") {
             match args.next() {
               Some(value) => { config.set(&option.to_string(),&value.to_string()); },
               None => {},
@@ -45,7 +57,6 @@ impl Configurator {
             if option.len() > 1 {
               for flag in option.chars() {
                 if let Some(flag) = self.flags.get(&format!("-{}",flag)) && !flag.arg {
-                  log::debug!("Flag: {:?}",flag);
                   if let Some(ref value) = flag.value {
                     config.set(&flag.key,&value);
                   } else {
