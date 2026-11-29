@@ -136,100 +136,111 @@ impl StrayStream {
     }
   }
 
-  pub fn listen(cfg: &StrayConfig) -> Result<StrayStream, Box<dyn std::error::Error>> {
+  pub fn bind_listener(cfg: &StrayConfig) -> Result<StraySocket, Box<dyn std::error::Error>> {
     #[cfg(unix)]
     if let Some(ref unix_path) = cfg.unix {
       let path = unix_path.strip_prefix("unix://").unwrap_or(unix_path);
-      let unix_stream: UnixStream = StraySocket::listen_unix(path, cfg.verbose)?.try_into()?;
-      return Ok(StrayStream::Unix(unix_stream));
+      return StraySocket::bind_unix(path, cfg.verbose);
     }
-    let tcp_stream: TcpStream = StraySocket::listen_tcp(cfg)?.try_into()?;
-    Ok(StrayStream::Tcp(tcp_stream))
+    StraySocket::bind_tcp(cfg)
+  }
+
+  pub fn accept_stream(listener: &StraySocket) -> Result<StrayStream, Box<dyn std::error::Error>> {
+    match listener.accept()? {
+      StraySocket::Tcp(s) => Ok(StrayStream::Tcp(s.into())),
+      #[cfg(unix)]
+      StraySocket::Unix(s) => Ok(StrayStream::Unix(std::os::fd::OwnedFd::from(s).into())),
+      StraySocket::Udp(_) => Err("Unexpected UDP socket".into()),
+    }
   }
 
   pub(crate) fn run(cfg: &StrayConfig) -> Result<(), Box<dyn std::error::Error>> {
-    let mut stream = if cfg.listen {
-      Self::listen(cfg)?
-    } else {
-      Self::connect(cfg)?
-    };
-    log::info!("Connected: {}",stream);
-    if cfg.verbose {
-      eprintln!("Connected: {}",stream);
-      stream.print_cert();
-    }
-    log::info!("Playing with a stray stream.");
-    let _ = stream.set_nodelay(true);
-    stream.set_read_timeout(Some(Duration::from_millis(20)))?;
     let (tx,rx) = unbounded::<Vec<u8>>();
     if cfg.execute.is_some() {
-      if let Some(mut child) = StrayCmd::connect(&cfg) && let (Some(mut child_stdin),Some(mut child_stdout),Some(mut child_stderr)) = (child.stdin.take(),child.stdout.take(),child.stderr.take()) {
-        stream.set_read_timeout(Some(Duration::from_millis(15)))?;
-        let stream = Arc::new(Mutex::new(stream));
-        let stream_in = Arc::clone(&stream);
-        let in_handle = thread::spawn(move || -> io::Result<()> {
-          let mut buf = [0u8; 8192];
-          loop {
-            let read_res = {
-              let mut guard = stream_in.lock().unwrap();
-              guard.read(&mut buf)
-            };
-            match read_res {
-              Ok(0) => break,
-              Ok(n) => {
-                child_stdin.write_all(&buf[..n])?;
-                child_stdin.flush()?;
-              },
-              Err(e) if matches!(e.kind(), ErrorKind::WouldBlock | ErrorKind::TimedOut) => {
-                thread::sleep(Duration::from_millis(1));
-                continue;
-              },
-              Err(e) => return Err(e),
-            }
-          }
-          drop(child_stdin);
-          Ok(())
-        });
-        let stream_out = Arc::clone(&stream);
-        let out_handle = thread::spawn(move || -> io::Result<()> {
-        let mut buf = [0u8; 8192];
-        loop {
-          let n = child_stdout.read(&mut buf)?;
-            if n == 0 {
-              break;
-            }
-            let mut guard = stream_out.lock().unwrap();
-            guard.write_all(&buf[..n])?;
-            guard.flush()?;
-          }
-          Ok(())
-        });
-        let stream_err = Arc::clone(&stream);
-        let err_handle = thread::spawn(move || -> io::Result<()> {
-          let mut buf = [0u8; 8192];
-          loop {
-            let n = child_stderr.read(&mut buf)?;
-            if n == 0 {
-              break;
-            }
-            let mut guard = stream_err.lock().unwrap();
-            guard.write_all(&buf[..n])?;
-            guard.flush()?;
-          }
-          Ok(())
-        });
-        let _ = out_handle.join();
-        let _ = err_handle.join();
-        if let Ok(mut guard) = stream.lock() {
-          let _ = guard.shutdown(Shutdown::Write);
-        }
-        let _ = in_handle.join();
-        let _ = child.wait();
+      let listener = if cfg.listen {
+        Some(Self::bind_listener(cfg)?)
       } else {
-        if let Some(ref execute) = cfg.execute {
-          return Err(format!("Failed to spawn command: '{}'",execute).into());
+        None
+      };
+      loop {
+        if let Some(mut child) = StrayCmd::connect(&cfg) && let (Some(mut child_stdin),Some(mut child_stdout),Some(mut child_stderr)) = (child.stdin.take(),child.stdout.take(),child.stderr.take()) {
+          let stream = match listener {
+            Some(ref l) => Self::accept_stream(l)?,
+            None => Self::connect(cfg)?,
+          };
+          log::info!("Connected: {stream}");
+          if cfg.verbose {
+            eprintln!("Connected: {stream}");
+            stream.print_cert();
+          }
+          let _ = stream.set_nodelay(true);
+          stream.set_read_timeout(Some(Duration::from_millis(15)))?;
+          let stream = Arc::new(Mutex::new(stream));
+          let stream_in = Arc::clone(&stream);
+          let in_handle = thread::spawn(move || -> io::Result<()> {
+            let mut buf = [0u8; 8192];
+            loop {
+              let read_res = {
+                let mut guard = stream_in.lock().unwrap();
+                guard.read(&mut buf)
+              };
+              match read_res {
+                Ok(0) => break,
+                Ok(n) => {
+                  child_stdin.write_all(&buf[..n])?;
+                  child_stdin.flush()?;
+                },
+                Err(e) if matches!(e.kind(), ErrorKind::WouldBlock | ErrorKind::TimedOut) => {
+                  thread::sleep(Duration::from_millis(1));
+                  continue;
+                },
+                Err(e) => return Err(e),
+              }
+            }
+            drop(child_stdin);
+            Ok(())
+          });
+          let stream_out = Arc::clone(&stream);
+          let out_handle = thread::spawn(move || -> io::Result<()> {
+          let mut buf = [0u8; 8192];
+          loop {
+            let n = child_stdout.read(&mut buf)?;
+              if n == 0 {
+                break;
+              }
+              let mut guard = stream_out.lock().unwrap();
+              guard.write_all(&buf[..n])?;
+              guard.flush()?;
+            }
+            Ok(())
+          });
+          let stream_err = Arc::clone(&stream);
+          let err_handle = thread::spawn(move || -> io::Result<()> {
+            let mut buf = [0u8; 8192];
+            loop {
+              let n = child_stderr.read(&mut buf)?;
+              if n == 0 {
+                break;
+              }
+              let mut guard = stream_err.lock().unwrap();
+              guard.write_all(&buf[..n])?;
+              guard.flush()?;
+            }
+            Ok(())
+          });
+          let _ = out_handle.join();
+          let _ = err_handle.join();
+          if let Ok(mut guard) = stream.lock() {
+            let _ = guard.shutdown(Shutdown::Write);
+          }
+          let _ = in_handle.join();
+          let _ = child.wait();
         } else {
-          return Err(format!("Failed to spawn command").into());
+          if let Some(ref execute) = cfg.execute {
+            return Err(format!("Failed to spawn command: '{}'",execute).into());
+          } else {
+            return Err(format!("Failed to spawn command").into());
+          }
         }
       }
     } else {
@@ -262,25 +273,47 @@ impl StrayStream {
           }
         }
       });
-      let mut buf = [0u8; 4096];
+      let listener = if cfg.listen {
+        Some(Self::bind_listener(cfg)?)
+      } else {
+        None
+      };
       loop {
-        while let Ok(bytes) = rx.try_recv() {
-          stream.write_all(&bytes)?;
-          stream.flush()?;
+        let mut stream = match listener {
+          Some(ref l) => Self::accept_stream(l)?,
+          None => Self::connect(cfg)?,
+        };
+        log::info!("Connected: {stream}");
+        if cfg.verbose {
+          eprintln!("Connected: {stream}");
+          stream.print_cert();
         }
-        match stream.read(&mut buf) {
-          Ok(0) => break,
-          Ok(n) => {
-            let mut stdout = io::stdout().lock();
-            stdout.write_all(&buf[..n])?;
-            stdout.flush()?;
+        log::info!("Playing with a stray stream.");
+        let _ = stream.set_nodelay(true);
+        stream.set_read_timeout(Some(Duration::from_millis(20)))?;
+        let mut buf = [0u8; 4096];
+        loop {
+          while let Ok(bytes) = rx.try_recv() {
+            stream.write_all(&bytes)?;
+            stream.flush()?;
           }
-          Err(ref err) if err.kind() == ErrorKind::WouldBlock || err.kind() == ErrorKind::TimedOut => {}
-          Err(err) => return Err(err.into()),
+          match stream.read(&mut buf) {
+            Ok(0) => break,
+            Ok(n) => {
+              let mut stdout = io::stdout().lock();
+              stdout.write_all(&buf[..n])?;
+              stdout.flush()?;
+            }
+            Err(ref err) if err.kind() == ErrorKind::WouldBlock || err.kind() == ErrorKind::TimedOut => {}
+            Err(err) => return Err(err.into()),
+          }
+        }
+        if !(cfg.listen && cfg.keep_open) {
+          break;
         }
       }
+      Ok(())
     }
-    Ok(())
   }
 
   pub fn get_cert(&self) -> Option<X509> {

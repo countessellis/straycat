@@ -30,8 +30,10 @@ pub(crate) fn init() -> Config {
     flags: HashMap::from([
       ("-4".to_string(),ConfigFlag::new("stray_ip_version",false,Some("4"))),
       ("-6".to_string(),ConfigFlag::new("stray_ip_version",false,Some("6"))),
+      ("-c".to_string(),ConfigFlag::new("stray_cmd",true,None)),
       ("-C".to_string(),ConfigFlag::new("crlf",false,Some("true"))),
       ("-e".to_string(),ConfigFlag::new("stray_exec",true,None)),
+      ("-k".to_string(),ConfigFlag::new("stray_keep_open",false,Some("true"))),
       ("-l".to_string(),ConfigFlag::new("stray_listen",false,Some("true"))),
       ("-p".to_string(),ConfigFlag::new("source_port",true,None)),
       ("-s".to_string(),ConfigFlag::new("source_addr",true,None)),

@@ -44,7 +44,8 @@ impl Configurator {
           if let Some(option) = option.strip_prefix("-") {
             if option.len() > 1 {
               for flag in option.chars() {
-                if let Some(flag) = self.flags.get(&format!("-{}",flag)) && flag.arg {
+                if let Some(flag) = self.flags.get(&format!("-{}",flag)) && !flag.arg {
+                  log::debug!("Flag: {:?}",flag);
                   if let Some(ref value) = flag.value {
                     config.set(&flag.key,&value);
                   } else {
@@ -54,7 +55,6 @@ impl Configurator {
               }
             } else {
               if let Some(flag) = self.flags.get(&format!("-{}",option)) {
-                log::debug!("Flag: {:?}",flag);
                 if flag.arg {
                   match args.next() {
                     Some(value) => { config.set(&flag.key,&value.to_string()); },

@@ -94,7 +94,7 @@ impl StraySocket {
     Ok(Self::Unix(socket))
   }
 
-  pub fn listen_tcp(cfg: &StrayConfig) -> Result<Self, Box<dyn std::error::Error>> {
+  pub fn bind_tcp(cfg: &StrayConfig) -> Result<Self, Box<dyn std::error::Error>> {
     let bind_addr: SocketAddr = if let Some(ref source) = cfg.source {
       let mut addr: SocketAddr = source.parse()?;
       if cfg.ip_version == 6 && addr.ip().is_unspecified() && addr.is_ipv4() {
@@ -120,12 +120,11 @@ impl StraySocket {
     listener.listen(1)?;
     log::info!("Listening on TCP {bind_addr}...");
     if cfg.verbose { eprintln!("Listening on TCP {bind_addr}..."); }
-    let (client_socket, _) = listener.accept()?;
-    Ok(Self::Tcp(client_socket))
+    Ok(Self::Tcp(listener))
   }
 
   #[cfg(unix)]
-  pub fn listen_unix<P: AsRef<Path>>(path: P, verbose: bool) -> Result<Self, Box<dyn std::error::Error>> {
+  pub fn bind_unix<P: AsRef<Path>>(path: P, verbose: bool) -> Result<Self, Box<dyn std::error::Error>> {
     let path_ref = path.as_ref();
     if path_ref.exists() { let _ = std::fs::remove_file(path_ref); }
     let addr = SockAddr::unix(path_ref)?;
@@ -134,8 +133,22 @@ impl StraySocket {
     listener.listen(1)?;
     log::info!("Listening on UNIX {}...", path_ref.display());
     if verbose { eprintln!("Listening on UNIX {}...", path_ref.display()); }
-    let (client_socket, _) = listener.accept()?;
-    Ok(Self::Unix(client_socket))
+    Ok(Self::Unix(listener))
+  }
+
+  pub fn accept(&self) -> Result<Self, Box<dyn std::error::Error>> {
+    match self {
+      StraySocket::Tcp(listener) => {
+        let (client,_) = listener.accept()?;
+        Ok(Self::Tcp(client))
+      }
+      #[cfg(unix)]
+      StraySocket::Unix(listener) => {
+        let (client,_) = listener.accept()?;
+        Ok(Self::Unix(client))
+      }
+      StraySocket::Udp(_) => Err("Cannot accept on a UDP socket".into()),
+    }
   }
 
   pub fn inner(&self) -> &Socket {

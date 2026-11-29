@@ -42,6 +42,7 @@ pub(crate) const DEFAULT_STRAY_PRETTY:     bool = false;
 pub(crate) const DEFAULT_STRAY_IP_VERSION: u8   = 0;
 pub(crate) const DEFAULT_STRAY_SECURE:     bool = false;
 pub(crate) const DEFAULT_STRAY_LISTEN:     bool = false;
+pub(crate) const DEFAULT_STRAY_KEEP_OPEN:  bool = false;
 pub(crate) const DEFAULT_STRAY_CRLF:       bool = false;
 
 // Splash:

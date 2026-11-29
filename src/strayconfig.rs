@@ -1,4 +1,5 @@
 use std::{
+  env::{self,consts::FAMILY},
   fmt,
 };
 use url::Url;
@@ -19,7 +20,9 @@ pub struct StrayConfig {
   pub unix:       Option<String>,
   pub secure:     bool,
   pub listen:     bool,
+  pub keep_open:  bool,
   pub execute:    Option<String>,
+  pub exec_args:  Option<String>,
   pub headers:    Vec<(String, String)>,
   pub binary:     bool,
   pub crlf:       bool,
@@ -45,7 +48,8 @@ impl fmt::Display for StrayConfig {
     Unix:       {}
     Secure:     {}
     Listen:     {}
-    Execute:    {}
+    Keep Open:  {}
+    Execute:    {} {}
     Binary:     {}
     CRLF:       {}
     Verbose:    {}
@@ -62,11 +66,13 @@ impl fmt::Display for StrayConfig {
   self.url,
   self.port,
   self.ip_version,
-  match self.source  { Some(ref source)  => source.as_str(),  None => "Default" },
-  match self.unix    { Some(ref unix)    => unix.as_str(),    None => "None" },
+  match self.source    { Some(ref source)  => source.as_str(),  None => "Default" },
+  match self.unix      { Some(ref unix)    => unix.as_str(),    None => "None" },
   self.secure,
   self.listen,
-  match self.execute { Some(ref execute) => execute.as_str(), None => "None" },
+  self.keep_open,
+  match self.execute   { Some(ref execute) => execute.as_str(), None => "None" },
+  match self.exec_args { Some(ref exec_args) => exec_args.as_str(), None => "None" },
   self.binary,
   self.crlf,
   self.verbose,
@@ -150,14 +156,78 @@ impl StrayConfig {
         let listen: String = config.get("stray_listen");
         listen.to_lowercase().parse::<bool>().unwrap_or(DEFAULT_STRAY_LISTEN)
       },
+      keep_open: {
+        let keep_open: String = config.get("stray_keep_open");
+        keep_open.to_lowercase().parse::<bool>().unwrap_or(DEFAULT_STRAY_KEEP_OPEN)
+      },
       execute: {
         let mut execute: String = config.get("stray_exec");
-        log::debug!("execute: {}",execute);
+        let command: String = config.get("stray_cmd");
+        log::debug!("stray_exec: '{}', stray_cmd: '{}'",execute,command);
         if !execute.is_empty() {
           if let Some(idx) = execute.find(' ') {
             execute.truncate(idx);
           }
           Some(execute)
+        } else if !command.is_empty() {
+          {
+            #[cfg(unix)]
+            {
+              log::debug!("Finding shell based on {} family.",FAMILY);
+              let shell: String = env::var("SHELL").unwrap_or_else(|_| "/bin/sh".to_string());
+              if !shell.is_empty() {
+                Some(shell)
+              } else { None }
+            }
+            #[cfg(windows)]
+            {
+              log::debug!("Finding shell based on {} family.",FAMILY);
+              let shell: String = env::var("COMSPEC").unwrap_or_else(|_| "cmd.exe".to_string());
+              let exe_name = Path::new(&shell).file_name().and_then(|n| n.to_str()).unwrap_or("").to_ascii_lowercase();
+              match exe_name.as_str() {
+                "cmd.exe"|"cmd"|"pwsh.exe" | "pwsh" | "powershell.exe" | "powershell"|"bash.exe" | "sh.exe" | "zsh.exe" => Some(shell),
+                _ => Some("cmd.exe".to_string()),
+              }
+            }
+            #[cfg(not(any(unix,windows)))]
+            {
+              log::warn!("Command execution not supported on {}, ignoring.",FAMILY);
+              None
+            }
+          }
+        } else { None }
+      },
+      exec_args: {  
+        let execute: String = config.get("stray_exec");
+        let command: String = config.get("stray_cmd");
+        log::debug!("stray_exec: '{}', stray_cmd: '{}'",execute,command);
+        if !execute.is_empty() {
+          None
+        } else if !command.is_empty() { 
+          {
+            #[cfg(unix)]
+            {
+              let shell: String = env::var("SHELL").unwrap_or_else(|_| "/bin/sh".to_string());
+              if !shell.is_empty() {
+                Some(format!("-c {}",command))
+              } else { None }
+            }
+            #[cfg(windows)]
+            {
+              let shell: String = env::var("COMSPEC").unwrap_or_else(|_| "cmd.exe".to_string());
+              let exe_name = Path::new(&shell).file_name().and_then(|n| n.to_str()).unwrap_or("").to_ascii_lowercase();
+              match exe_name.as_str() {
+                "cmd.exe"|"cmd" => Some(format!("/c {}",command)),
+                "pwsh.exe" | "pwsh" | "powershell.exe" | "powershell" => Some(format!("-NoProfile -Command {}",command)),
+                "bash.exe" | "sh.exe" | "zsh.exe" => Some(format!("-c {}",command)),
+                _ => Some(format!("/c {}",command)),
+              }
+            }
+            #[cfg(not(any(unix, windows)))]
+            {
+              None
+            }
+          }
         } else { None }
       },
       headers: Vec::new(),
