@@ -196,7 +196,7 @@ impl<T> Table<T> {
 
   pub fn entry(&mut self, id: u64) -> Entry<'_,T> {
     let idx = id as usize;
-    if self.items.get(idx).is_some_and(|item| item.is_some()) {
+    if self.contains_key(id) {
       Entry::Occupied(OccupiedEntry { id: id, slot: &mut self.items[idx] })
     } else {
       Entry::Vacant(VacantEntry { id: id, table: self })
@@ -237,6 +237,10 @@ impl<T> Table<T> {
 
   pub fn iter_mut(&mut self) -> IterMut<'_,T> {
     self.into_iter()
+  }
+
+  pub fn contains_key(&self, id: u64) -> bool {
+    self.items.get(id as usize).is_some_and(|item| item.is_some())
   }
 }
 
