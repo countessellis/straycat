@@ -9,7 +9,7 @@ use std::{
   net::{Shutdown,SocketAddr,TcpStream},
   sync::{Arc,Mutex},
   thread,
-  time::Duration,
+  time::{Duration,Instant},
 };
 #[cfg(unix)]
 use std::os::unix::net::UnixStream;
@@ -278,6 +278,7 @@ impl StrayStream {
       } else {
         None
       };
+      let mut stdin_closed = false;
       loop {
         let mut stream = match listener {
           Some(ref l) => Self::accept_stream(l)?,
@@ -292,10 +293,34 @@ impl StrayStream {
         let _ = stream.set_nodelay(true);
         stream.set_read_timeout(Some(Duration::from_millis(20)))?;
         let mut buf = [0u8; 4096];
-        loop {
-          while let Ok(bytes) = rx.try_recv() {
-            stream.write_all(&bytes)?;
-            stream.flush()?;
+        let mut eof_at: Option<Instant> = if stdin_closed { Some(Instant::now()) } else { None };
+        'conn: loop {
+          loop {
+            match rx.try_recv() {
+              Ok(bytes) => {
+                stream.write_all(&bytes)?;
+                stream.flush()?;
+              }
+              Err(crossbeam_channel::TryRecvError::Empty) => break,
+              Err(crossbeam_channel::TryRecvError::Disconnected) => {
+                if cfg.disconnect == 0 {
+                  break 'conn;
+                }
+                if cfg.disconnect > 0 && eof_at.is_none() {
+                  eof_at = Some(Instant::now());
+                }
+                if !stdin_closed {
+                  stdin_closed = true;
+                  let _ = stream.shutdown_write();
+                }
+                break;
+              }
+            }
+          }
+          if let Some(t) = eof_at {
+            if cfg.disconnect >= 0 && t.elapsed() >= Duration::from_secs(cfg.disconnect as u64) {
+              break 'conn;
+            }
           }
           match stream.read(&mut buf) {
             Ok(0) => break,
@@ -435,6 +460,23 @@ impl StrayStream {
           let _ = s.shutdown();
         }
         s.get_ref().shutdown(how)
+      }
+    }
+  }
+
+  pub fn shutdown_write(&mut self) -> io::Result<()> {
+    match self {
+      StrayStream::Tcp(stream) => stream.shutdown(std::net::Shutdown::Write),
+      StrayStream::Tls(stream) => {
+        let _ = stream.shutdown();
+        stream.get_ref().shutdown(std::net::Shutdown::Write)
+      }
+      #[cfg(unix)]
+      StrayStream::Unix(stream) => stream.shutdown(std::net::Shutdown::Write),
+      #[cfg(unix)]
+      StrayStream::UnixTls(stream) => {
+        let _ = stream.shutdown();
+        stream.get_ref().shutdown(std::net::Shutdown::Write)
       }
     }
   }

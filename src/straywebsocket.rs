@@ -1,8 +1,8 @@
-use crossbeam_channel::unbounded;
+use crossbeam_channel::{unbounded,TryRecvError};
 use std::{
   io::{self, BufRead, ErrorKind, Write},
   thread,
-  time::Duration,
+  time::{Duration,Instant},
 };
 use tungstenite::{
   client,
@@ -62,14 +62,38 @@ impl StrayWebSocket {
         }
       }
     });
-    loop {
-      while let Ok(bytes) = rx.try_recv() {
-        let msg = if cfg.binary {
-          Message::Binary(bytes.into())
-        } else {
-          Message::Text(String::from_utf8_lossy(&bytes).into_owned().into())
-        };
-        socket.send(msg)?;
+    let mut eof_at: Option<Instant> = None;
+    'ws: loop {
+      loop {
+        match rx.try_recv() {
+          Ok(bytes) => {
+            let msg = if cfg.binary {
+              Message::Binary(bytes.into())
+            } else {
+              Message::Text(String::from_utf8_lossy(&bytes).into_owned().into())
+            };
+            socket.send(msg)?;
+          },
+          Err(TryRecvError::Empty) => break,
+          Err(TryRecvError::Disconnected) => {
+            if cfg.disconnect == 0 {
+              let _ = socket.close(None);
+              let _ = socket.flush();
+              break 'ws;
+            }
+            if cfg.disconnect > 0 && eof_at.is_none() {
+              eof_at = Some(Instant::now());
+            }
+            break;
+          },
+        }
+      }
+      if let Some(t) = eof_at {
+        if cfg.disconnect >= 0 && t.elapsed() >= Duration::from_secs(cfg.disconnect as u64) {
+          let _ = socket.close(None);
+          let _ = socket.flush();
+          break 'ws;
+        }
       }
       match socket.read() {
         Ok(Message::Text(text)) => {
@@ -99,6 +123,7 @@ impl StrayWebSocket {
         },
         Ok(Message::Frame(_)) => if cfg.show_frames { eprintln!("[FRAME]"); },
         Err(WsError::Io(ref e)) if e.kind() == ErrorKind::WouldBlock || e.kind() == ErrorKind::TimedOut => {},
+        Err(WsError::ConnectionClosed) => break,
         Err(e) => return Err(e.into()),
       }
     }

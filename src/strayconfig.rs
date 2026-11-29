@@ -29,6 +29,7 @@ pub struct StrayConfig {
   pub binary:      bool,
   pub show_frames: bool,
   pub crlf:        bool,
+  pub disconnect:  i64,
   pub verbose:     bool,
   pub pretty:      bool,
 }
@@ -43,23 +44,24 @@ impl fmt::Display for StrayConfig {
             Stray Config 
   -----------------------------------
 
-    Target:      {}
-    URL:         {}
-    Port:        {}
-    IP Version:  {}
-    Source:      {}
-    Unix:        {}
-    Secure:      {}
-    Listen:      {}
-    Keep Open:   {}
-    Execute:     {} {}
-    Web Method:  {}
-    Web Head:    {}
-    Binary:      {}
-    Show Frames: {}
-    CRLF:        {}
-    Verbose:     {}
-    Pretty:      {}
+    Target:            {}
+    URL:               {}
+    Port:              {}
+    IP Version:        {}
+    Source:            {}
+    Unix:              {}
+    Secure:            {}
+    Listen:            {}
+    Keep Open:         {}
+    Execute:           {} {}
+    Web Method:        {}
+    Web Head:          {}
+    Binary:            {}
+    Show Frames:       {}
+    CRLF:              {}
+    Disconnect on EOF: {}
+    Verbose:           {}
+    Pretty:            {}
 
     Headers:
 
@@ -84,6 +86,7 @@ impl fmt::Display for StrayConfig {
   self.binary,
   self.show_frames,
   self.crlf,
+  self.disconnect,
   self.verbose,
   self.pretty,
   headers,
@@ -257,8 +260,12 @@ impl StrayConfig {
         show_frames.to_lowercase().parse::<bool>().unwrap_or(DEFAULT_STRAY_WS_SHOW_FRAMES)
       },
       crlf: {
-        let crlf: String = config.get("crlf");
+        let crlf: String = config.get("stray_crlf");
         crlf.to_lowercase().parse::<bool>().unwrap_or(DEFAULT_STRAY_CRLF)
+      },
+      disconnect: {
+        let disconnect: String = config.get("stray_disconnect");
+        disconnect.to_lowercase().parse::<i64>().unwrap_or(DEFAULT_STRAY_DISCONNECT)
       },
       verbose: {
         let verbose: String = config.get("stray_verbose");

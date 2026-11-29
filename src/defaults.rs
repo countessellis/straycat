@@ -44,6 +44,7 @@ pub(crate) const DEFAULT_STRAY_SECURE:          bool = false;
 pub(crate) const DEFAULT_STRAY_LISTEN:          bool = false;
 pub(crate) const DEFAULT_STRAY_KEEP_OPEN:       bool = false;
 pub(crate) const DEFAULT_STRAY_CRLF:            bool = false;
+pub(crate) const DEFAULT_STRAY_DISCONNECT:      i64  = -1;
 pub(crate) const DEFAULT_STRAY_WEB_METHOD:      &str = "GET";
 pub(crate) const DEFAULT_STRAY_WEB_HEAD:        bool = false;
 pub(crate) const DEFAULT_STRAY_WS_BINARY:       bool = false;
