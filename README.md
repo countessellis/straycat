@@ -7,7 +7,9 @@
 
 An network and protocol troubleshooting utility in the spirit of netcat but with wider application.
 
-Currently, only text based interaction with a websocket is implemented. 
+Currently, for connection, it support TCP, streams, TCP over TLS streams, websockets with and without TLS, and HTTP with and without TLS. For listening, it support unencrypted TCP only.
+
+General approach is to keep the short (single hyphen) options that are in common with netcat compatible with original or BSD netcat, curl like options compatible with long (double hyphen) options of curl, and other options in ways not to conflict with compatibility of the others.
 
 ## Reference
 
@@ -28,7 +30,9 @@ Options:
   -4                                   Use IPv4 addresses only.
   -6                                   Use IPv6 addresses only.
   -C                                   Send CRLF as line-ending.
-  -e <command>                         Execute a command (with no arguments) and connect it to the connection.
+  -c <command>                         Execute the provided command string by spawning the default shell and connect it to the connection.
+  -d                                   Disables connecting stdin to connection.
+  -e <command>                         Execute the provided command (with no arguments) and connect it to the connection.
   -k                                   When used with -l, keeps the connection open.
   -l                                   Listen for an incoming connection rather than initiating a connection to a remote host.
   -N                                   Disconnect at EOF instead of staying connected (default behaviour). With this, you can use CTRL-D to end the connection.
@@ -45,6 +49,7 @@ Options:
   --port <MODE>                        Target port to connect to.
   --secure <true/false>                Use TLS to connect (default: false)
   --pretty <MODE>                      Enable pretty print of JSON coming from target (default: false)
+  --data <data> | --data @<file>       Data to send. For stray streams, sends then processes as normal. @ with a filename loads data as bytes from a file.
 
  Stray Web Servers Flags and Options:
 
