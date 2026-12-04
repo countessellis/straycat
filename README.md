@@ -7,7 +7,7 @@
 
 An network and protocol troubleshooting utility in the spirit of netcat but with wider application.
 
-Currently, for connection, it support TCP, streams, TCP over TLS streams, websockets with and without TLS, and HTTP with and without TLS. For listening, it support unencrypted TCP only.
+Currently, for connection, it support TCP, streams, TCP over TLS streams, websockets with and without TLS, HTTP with and without TLS, and all of the above over UNIX sockets. For listening, it support unencrypted TCP and HTTP, over TCP or UNIX sockets.
 
 General approach is to keep the short (single hyphen) options that are in common with netcat compatible with original or BSD netcat, curl like options compatible with long (double hyphen) options of curl, and other options in ways not to conflict with compatibility of the others.
 
@@ -53,11 +53,13 @@ Options:
 
  Stray Web Servers Flags and Options:
 
+  --http                               Places in HTTP mode, needed for listening for stray web requests, also works with IP or hostname for target.
   --head                               Only return the HTTP or HTTPS header, not the body.
   --request <METHOD>                   For HTTP and HTTPS requests, use <METHOD> (default: GET)
 
  Stray Websockets Flags and Options:
 
+  --ws                                 Places in Websocket mode.
   --binary                             For websocket requests, end data as binary instead of text.
   --show-frames                        For websocket requests, prefix received frames with metadate.
 

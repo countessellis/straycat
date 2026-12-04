@@ -12,6 +12,7 @@ pub struct StrayWebServer;
 
 impl StrayWebServer {
   pub(crate) fn run(cfg: &StrayConfig) -> Result<(), Box<dyn std::error::Error>> {
+    if cfg.listen { return Self::listen(cfg); }
     log::info!("Capturing a stray webserver at {}.",cfg.target);
     let url = Url::parse(&cfg.url)?;
     let path = match url.query() {
@@ -131,5 +132,100 @@ impl StrayWebServer {
       Ok(val) => serde_json::to_string_pretty(&val).unwrap_or_else(|_| raw.to_string()),
       Err(_) => raw.to_string(),
     }
+  }
+
+  pub(crate) fn listen(cfg: &StrayConfig) -> Result<(),Box<dyn std::error::Error>> {
+    let mut payload = cfg.data.clone();
+    if payload.is_empty() && !cfg.no_stdin && !io::stdin().is_terminal() { io::stdin().read_to_end(&mut payload)?; }
+    let listener = StrayStream::bind_listener(cfg)?;
+    log::info!("Listening for stray web requests on {}", cfg.target);
+    if cfg.verbose {
+      eprintln!("Listening on {}", cfg.target);
+    }
+    loop {
+      let mut stream = match StrayStream::accept_stream(&listener) {
+        Ok(stream) => stream,
+        Err(err) => {
+          log::error!("Error accepting stray web request: {}",err);
+          if cfg.verbose {
+            eprintln!("Accept error: {}",err);
+          }
+          continue;
+        }
+      };
+      if let Err(err) = Self::handle_client(&mut stream,cfg,&payload) {
+        log::error!("Connection error from stray web request: {}",err);
+        if cfg.verbose {
+          eprintln!("Connection error: {}",err);
+        }
+      }
+      if !cfg.keep_open {
+        break;
+      }
+    }
+    Ok(())
+  }
+
+  fn handle_client(stream: &mut StrayStream, cfg: &StrayConfig, payload: &[u8]) -> Result<(),Box<dyn std::error::Error>> {
+    let mut req_buf = Vec::with_capacity(1024);
+    let mut chunk = [0u8; 1024];
+    let header_end = loop {
+      let n = stream.read(&mut chunk)?;
+      if n == 0 { return Ok(()); }
+      req_buf.extend_from_slice(&chunk[..n]);
+      if let Some(pos) = req_buf.windows(4).position(|w| w == b"\r\n\r\n") { break pos; }
+      if req_buf.len() > 65_536 { return Err("Request headers too large".into()); }
+    };
+    let header_str = String::from_utf8_lossy(&req_buf[..header_end]);
+    let request_line = header_str.lines().next().unwrap_or("");
+    if cfg.verbose {
+      for (i, line) in header_str.lines().enumerate() {
+        if i == 0 {
+          eprintln!("{line}");
+        } else {
+          eprintln!("< {line}");
+        }
+      }
+    }
+    let method = request_line.split_whitespace().next().unwrap_or("").to_ascii_uppercase();
+    let is_allowed = matches!(method.as_str(),"GET"|"HEAD"|"OPTIONS"|"DELETE"|"TRACE");
+    if !is_allowed {
+      let resp = "HTTP/1.1 405 Method Not Allowed\r\n\
+                  Allow: GET, HEAD, OPTIONS, DELETE, TRACE\r\n\
+                  Content-Length: 0\r\n\
+                  Connection: close\r\n\r\n";
+      if cfg.verbose {
+        for line in resp.lines() {
+          eprintln!("> {line}");
+        }
+      }
+      stream.write_all(resp.as_bytes())?;
+      stream.flush()?;
+      return Ok(());
+    }
+    let mut resp = String::from("HTTP/1.1 200 OK\r\n");
+    let has_server = cfg.headers.iter().any(|(k, _)| k.eq_ignore_ascii_case("server"));
+    if !has_server { resp.push_str("Server: StrayCat/0.1.0\r\n"); }
+    let has_conn = cfg.headers.iter().any(|(k, _)| k.eq_ignore_ascii_case("connection"));
+    if !has_conn { resp.push_str("Connection: close\r\n"); }
+    for (key, value) in &cfg.headers {
+      resp.push_str(&format!("{key}: {value}\r\n"));
+    }
+    let has_ct = cfg.headers.iter().any(|(k, _)| k.eq_ignore_ascii_case("content-type"));
+    if !has_ct { resp.push_str("Content-Type: application/octet-stream\r\n"); }
+    let has_cl = cfg.headers.iter().any(|(k, _)| k.eq_ignore_ascii_case("content-length"));
+    if !has_cl { resp.push_str(&format!("Content-Length: {}\r\n",payload.len())); }
+    resp.push_str("\r\n");
+    if cfg.verbose {
+      for line in resp.lines() {
+        eprintln!("> {line}");
+      }
+    }
+    stream.write_all(resp.as_bytes())?;
+    if method != "HEAD" && !payload.is_empty() {
+      stream.write_all(&payload)?;
+    }
+    stream.flush()?;
+    Ok(())
   }
 }

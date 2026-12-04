@@ -19,58 +19,30 @@ impl StrayCat {
       },
     };
     log::debug!("{}",config);
-    if config.listen {
-      match StrayStream::run(&config) {
-        Ok(()) => {},
-        Err(err) => {
-          log::error!("Failed to listen for a stray stream: {}", err);
-          eprintln!("Failed to listen for a stray stream: {}", err);
-        },
-      }
+    if !config.listen && config.url.is_empty() && config.unix.is_none() {
+      let help = Help::new(&self.config);
+      println!("{}", help);
       return;
     }
-    match config.url.as_str() {
-      target if target.is_empty() => {
-        let help: Help = Help::new(&self.config);
-        println!("{}",help);
-      },
-      target if target.starts_with("ws://")|target.starts_with("wss://") => {
-        match StrayWebSocket::run(&config) {
-          Ok(()) => {},
-          Err(err) => {
-            log::error!("Failed to capture a stray websocket at {}: {}",config.url,err);
-            eprintln!("Failed to capture a stray websocket at {}: {}",config.url,err);
-          },
-        }
-      },
-      target if target.starts_with("http://") || target.starts_with("https://") => {
-        match StrayWebServer::run(&config) {
-          Ok(()) => {},
-          Err(err) => {
-            log::error!("Failed to capture a stray webserver at {}: {}",config.url,err);
-            eprintln!("Failed to capture a stray webserver at {}: {}",config.url,err);
-          },
-        }
-      },
-      target if target.starts_with("unix://") || !target.contains("://") => {
-        match StrayStream::run(&config) {
-          Ok(()) => {},
-          Err(err) => {
-            log::error!("Failed to capture a stray stream at {}: {}", config.url, err);
-            eprintln!("Failed to capture a stray stream at {}: {}", config.url, err);
-          },
-        }
-      },
-      target if target.contains("://") => {},
-      _ => {
-        match StrayStream::run(&config) {
-          Ok(()) => {},
-          Err(err) => {
-            log::error!("Failed to capture a stray stream at {}:{}: {}",config.target,config.port,err);
-            eprintln!("Failed to capture a stray stream at {}:{}: {}",config.target,config.port,err);
-          },
-        }
-      },
+    let result = if config.http {
+      StrayWebServer::run(&config)
+    } else if config.ws {
+      StrayWebSocket::run(&config)
+    } else {
+      StrayStream::run(&config)
+    };
+    if let Err(err) = result {
+      let mode = if config.http {
+        "webserver"
+      } else if config.ws {
+        "websocket"
+      } else {
+        "stream"
+      };
+      let action = if config.listen { "listen for" } else { "capture" };
+      let dest = config.unix.as_deref().unwrap_or(&config.url);
+      log::error!("Failed to {action} a stray {mode} at {dest}: {err}");
+      eprintln!("Failed to {action} a stray {mode} at {dest}: {err}");
     }
   }
 }

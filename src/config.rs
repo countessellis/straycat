@@ -30,6 +30,8 @@ pub(crate) fn init() -> Config {
     switches: HashMap::from([
       ("--binary".to_string(),ConfigFlag::new("stray_ws_binary",false,Some("true"))),
       ("--head".to_string(),ConfigFlag::new("stray_web_head",false,Some("true"))),
+      ("--http".to_string(),ConfigFlag::new("stray_http",false,Some("true"))),
+      ("--ws".to_string(),ConfigFlag::new("stray_ws",false,Some("true"))),
       ("--show-frames".to_string(),ConfigFlag::new("stray_ws_show_frames",false,Some("true"))),
     ]),
     flags: HashMap::from([

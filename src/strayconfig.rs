@@ -21,6 +21,8 @@ pub struct StrayConfig {
   pub unix:        Option<String>,
   pub secure:      bool,
   pub listen:      bool,
+  pub http:        bool,
+  pub ws:        bool,
   pub keep_open:   bool,
   pub execute:     Option<String>,
   pub exec_args:   Option<String>,
@@ -55,6 +57,8 @@ impl fmt::Display for StrayConfig {
     Unix:              {}
     Secure:            {}
     Listen:            {}
+    HTTP/HTTPS:        {}
+    Websocket:         {}
     Keep Open:         {}
     Execute:           {} {}
     Web Method:        {}
@@ -82,6 +86,8 @@ impl fmt::Display for StrayConfig {
   match self.unix      { Some(ref unix)    => unix.as_str(),    None => "None" },
   self.secure,
   self.listen,
+  self.http,
+  self.ws,
   self.keep_open,
   match self.execute   { Some(ref execute) => execute.as_str(), None => "None" },
   match self.exec_args { Some(ref exec_args) => exec_args.as_str(), None => "None" },
@@ -103,34 +109,85 @@ impl fmt::Display for StrayConfig {
 impl StrayConfig {
   pub fn from_config(config: &Config) -> Result<Self,String> {
     log::info!("Building a config to catch a stray cat.");
+    let raw_target: String = config.get("target");
+    let http = {
+      let http = config.get("stray_http").to_lowercase().parse::<bool>().unwrap_or(DEFAULT_STRAY_HTTP);
+      match raw_target.as_str() {
+        t if t.starts_with("http://") || t.starts_with("https://") => true,
+        _ => http,
+      }
+    };
+    let ws = {
+      let ws = config.get("stray_ws").to_lowercase().parse::<bool>().unwrap_or(DEFAULT_STRAY_WS);
+      match raw_target.as_str() {
+        t if t.starts_with("ws://") || t.starts_with("wss://") => true,
+        _ => ws,
+      }
+    };
+    let secure = {
+      let secure = Some(config.get("tls")).filter(|tls| !tls.is_empty()).or_else(|| Some(config.get("secure")).filter(|s| !s.is_empty())).map(|s| s.to_lowercase().parse::<bool>().unwrap_or(DEFAULT_STRAY_SECURE)).unwrap_or(false);
+      match raw_target.as_str() {
+        t if t.starts_with("http://") || t.starts_with("ws://") => false,
+        t if t.starts_with("https://") || t.starts_with("wss://") => true,
+        _ => secure,
+      }
+    };
+    let unix = {
+      let strip_unix = |s: &str| { s.strip_prefix("unix://") .or_else(|| s.strip_prefix("unix:")) .unwrap_or(s) .to_string() };
+      let unix = config.get("stray_unix_socket");
+      if !unix.is_empty() {
+        Some(strip_unix(&unix))
+      } else if raw_target.starts_with("unix:") {
+        Some(strip_unix(&raw_target))
+      } else {
+        None
+      }
+    };
+    let scheme = match (ws, secure) {
+      (true, true) => "wss",
+      (true, false) => "ws",
+      (false, true) => "https",
+      (false, false) => "http",
+    };
+    let normalized_url = if unix.is_some() && (raw_target.is_empty() || raw_target.starts_with("unix:")) {
+      format!("{scheme}://localhost/")
+    } else if !raw_target.is_empty() && !raw_target.contains("://") && (http||ws) {
+      format!("{scheme}://{raw_target}")
+    } else {
+      raw_target.clone()
+    };
     Ok(Self {
       target: {
-        let target = config.get("target");
-        if target.contains("://") {
-          match Url::parse(&target) {
-            Ok(url) => url.host_str().ok_or(target.clone()).map_or_else(|_| target.clone(), |target| target.trim_matches(['[', ']']).to_string()),
-            Err(_)  => target,
+        if unix.is_some() && (raw_target.is_empty() || raw_target.starts_with("unix:")) {
+          "localhost".to_string()
+        } else if normalized_url.contains("://") {
+          match Url::parse(&normalized_url) {
+            Ok(url) => url.host_str().map(|h| h.trim_matches(['[',']']).to_string()).unwrap_or_else(|| normalized_url.clone()),
+            Err(_) => normalized_url.clone(),
           }
         } else {
-          let host = match target.rsplit_once(':') {
-            Some((host,port)) if !port.is_empty() && port.chars().all(|c| c.is_ascii_digit()) => host,
-            _ => target.as_str(),
+          let host = match normalized_url.rsplit_once(':') {
+            Some((host, port)) if !port.is_empty() && port.chars().all(|c| c.is_ascii_digit()) => host,
+            _ => normalized_url.as_str(),
           };
-          host.trim_matches(['[', ']']).to_string()
+          host.trim_matches(['[',']']).to_string()
         }
       },
-      url: config.get("target"),
+      url: normalized_url.clone(),
       port: {
-        match config.get("target").as_str() {
-          target if let Some((_,port)) = target.rsplit_once(':') && !port.is_empty() && port.chars().all(|c| c.is_ascii_digit()) => {
-            port.parse::<u16>().unwrap_or(0)
-          },
-          target if target.starts_with("http://")|target.starts_with("ws://") => 80,
-          target if target.starts_with("https://")|target.starts_with("wss://") => 443,
-          _ => {
-            let port: String = config.get("port");
-            port.parse::<u16>().unwrap_or(0)
-          },
+        if unix.is_some() && (raw_target.is_empty() || raw_target.starts_with("unix:")) {
+          0
+        } else if normalized_url.contains("://") {
+          match Url::parse(&normalized_url) {
+            Ok(url) => url.port_or_known_default().unwrap_or_else(|| {
+              config.get("port").parse::<u16>().unwrap_or(0)
+            }),
+            Err(_) => config.get("port").parse::<u16>().unwrap_or(0),
+          }
+        } else if let Some((_, port)) = normalized_url.rsplit_once(':') && !port.is_empty() && port.chars().all(|c| c.is_ascii_digit()) {
+          port.parse::<u16>().unwrap_or(0)
+        } else {
+          config.get("port").parse::<u16>().unwrap_or(0)
         }
       },
       ip_version: {
@@ -148,31 +205,14 @@ impl StrayConfig {
           _            => None,
         }
       },
-      unix: {
-        let unix: String = config.get("stray_unix_socket");
-        if !unix.is_empty() {
-          Some(unix)
-        } else {
-          let target: String = config.get("target");
-          if target.starts_with("unix://") { Some(target) } else { None }
-        }
-      },
-      secure: {
-        let secure = Some(config.get("tls")).filter(|tls| !tls.is_empty())
-          .or_else(|| Some(config.get("secure")).filter(|secure| !secure.is_empty()))
-          .map(|secure| secure.to_lowercase().parse::<bool>().unwrap_or(DEFAULT_STRAY_SECURE)).unwrap_or(false);
-        match config.get("target").as_str() {
-          target if target.starts_with("http://")|target.starts_with("ws://") => false,
-          target if target.starts_with("https://")|target.starts_with("wss://") => true,
-          _ => {
-            secure
-          },
-        }
-      },
+      unix: unix,
+      secure: secure,
       listen: {
         let listen: String = config.get("stray_listen");
         listen.to_lowercase().parse::<bool>().unwrap_or(DEFAULT_STRAY_LISTEN)
       },
+      http: http,
+      ws: ws,
       keep_open: {
         let keep_open: String = config.get("stray_keep_open");
         keep_open.to_lowercase().parse::<bool>().unwrap_or(DEFAULT_STRAY_KEEP_OPEN)
