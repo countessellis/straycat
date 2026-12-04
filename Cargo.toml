@@ -40,4 +40,5 @@ codegen-units = 1
 panic = "abort"
 debug-assertions = false
 overflow-checks = false
-package."*".opt-level = "s"
+package."*".opt-level = "z"
+
