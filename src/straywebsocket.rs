@@ -51,17 +51,24 @@ impl StrayWebSocket {
     log::info!("Playing with a stray websocket.");
     socket.get_ref().set_read_timeout(Some(Duration::from_millis(20)))?;
     let (tx,rx) = unbounded::<Vec<u8>>();
-    thread::spawn(move || {
-      let stdin = io::stdin();
-      for line in stdin.lock().lines() {
-        match line {
-          Ok(text) => {
-            if tx.send(text.into_bytes()).is_err() { break; }
-          },
-          Err(_) => break,
+    if !cfg.data.is_empty() {
+      let _ = tx.send(cfg.data.clone());
+    }
+    if !cfg.no_stdin {
+      thread::spawn(move || {
+        let stdin = io::stdin();
+        for line in stdin.lock().lines() {
+          match line {
+            Ok(text) => {
+              if tx.send(text.into_bytes()).is_err() { break; }
+            },
+            Err(_) => break,
+          }
         }
-      }
-    });
+      });
+    } else {
+      drop(tx);
+    }
     let mut eof_at: Option<Instant> = None;
     'ws: loop {
       loop {

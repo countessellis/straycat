@@ -25,9 +25,12 @@ impl StrayWebServer {
     let mut body = Vec::new();
     if !io::stdin().is_terminal() { io::stdin().read_to_end(&mut body)?; }
     let mut method = cfg.web_method.trim().to_ascii_uppercase();
-    if method.is_empty() { method = "GET".to_string(); }
+    if method.is_empty() { method = if cfg.web_head { "HEAD".to_string() } else { "GET".to_string() }; }
     let is_head = cfg.web_head || method == "HEAD";
-    if !is_head && !io::stdin().is_terminal() { io::stdin().read_to_end(&mut body)?; }
+    let mut body = cfg.data.clone();
+    if body.is_empty() && !is_head && !cfg.no_stdin && !io::stdin().is_terminal() {
+      io::stdin().read_to_end(&mut body)?;
+    }
     if !body.is_empty() && method == "GET" { method = "POST".to_string(); }
     let mut stream = StrayStream::connect(cfg)?;
     log::info!("Connected: {stream}");
@@ -45,7 +48,19 @@ impl StrayWebServer {
     for (key,value) in &cfg.headers {
       req.push_str(&format!("{key}: {value}\r\n"));
     }
-    if !body.is_empty() { req.push_str(&format!("Content-Length: {}\r\n", body.len())); }
+    if !body.is_empty() {
+      let has_ct = cfg.headers.iter().any(|(k, _)| k.eq_ignore_ascii_case("content-type"));
+      if !has_ct {
+        req.push_str("Content-Type: application/x-www-form-urlencoded\r\n");
+      }
+    }
+    let expects_body = matches!(method.as_str(), "POST" | "PUT" | "PATCH");
+    if !body.is_empty() || expects_body {
+      let has_cl = cfg.headers.iter().any(|(k, _)| k.eq_ignore_ascii_case("content-length"));
+      if !has_cl {
+        req.push_str(&format!("Content-Length: {}\r\n", body.len()));
+      }
+    }
     req.push_str("\r\n");
     if cfg.verbose {
       for line in req.lines() {

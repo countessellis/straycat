@@ -37,6 +37,7 @@ pub(crate) fn init() -> Config {
       ("-6".to_string(),ConfigFlag::new("stray_ip_version",false,Some("6"))),
       ("-c".to_string(),ConfigFlag::new("stray_cmd",true,None)),
       ("-C".to_string(),ConfigFlag::new("stray_crlf",false,Some("true"))),
+      ("-d".to_string(),ConfigFlag::new("stray_no_stdin",false,Some("true"))),
       ("-e".to_string(),ConfigFlag::new("stray_exec",true,None)),
       ("-k".to_string(),ConfigFlag::new("stray_keep_open",false,Some("true"))),
       ("-l".to_string(),ConfigFlag::new("stray_listen",false,Some("true"))),

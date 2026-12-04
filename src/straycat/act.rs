@@ -10,7 +10,14 @@ use crate::straywebsocket::StrayWebSocket;
 
 impl StrayCat {
   pub fn act(&self) {
-    let config: StrayConfig = StrayConfig::from_config(&self.config);
+    let config: StrayConfig = match StrayConfig::from_config(&self.config) {
+      Ok(config) => config,
+      Err(err) => {
+        log::error!("Failed to parse a stray config: {}",err);
+        eprintln!("Failed to parse a stray config: {}",err);
+        return;
+      },
+    };
     log::debug!("{}",config);
     if config.listen {
       match StrayStream::run(&config) {

@@ -244,35 +244,54 @@ impl StrayStream {
         }
       }
     } else {
-      thread::spawn({
-        let cfg = cfg.clone();
-        move || {
-          let mut stdin = io::stdin().lock();
-          let mut in_buf = [0u8; 4096];
-          loop {
-            match stdin.read(&mut in_buf) {
-              Ok(0) | Err(_) => break,
-              Ok(n) => {
-                let data = if cfg.crlf {
-                  let mut out = Vec::with_capacity(n + 16);
-                  for &b in &in_buf[..n] {
-                    if b == b'\n' && out.last() != Some(&b'\r') {
-                      out.push(b'\r');
+      if !cfg.data.is_empty() {
+        let data: Vec<u8> = if cfg.crlf {
+          let mut data = Vec::with_capacity(cfg.data.len() + 16);
+          for b in cfg.data.clone() {
+            if b == b'\n' && data.last() != Some(&b'\r') {
+              data.push(b'\r');
+            }
+            data.push(b);
+          }
+          data
+        } else {
+          cfg.data.clone()
+        };
+        let _ = tx.send(data);
+      }
+      if !cfg.no_stdin {
+        thread::spawn({
+          let cfg = cfg.clone();
+          move || {
+            let mut stdin = io::stdin().lock();
+            let mut in_buf = [0u8; 4096];
+            loop {
+              match stdin.read(&mut in_buf) {
+                Ok(0) | Err(_) => break,
+                Ok(n) => {
+                  let data = if cfg.crlf {
+                    let mut out = Vec::with_capacity(n + 16);
+                    for &b in &in_buf[..n] {
+                      if b == b'\n' && out.last() != Some(&b'\r') {
+                        out.push(b'\r');
+                      }
+                      out.push(b);
                     }
-                    out.push(b);
+                    out
+                  } else {
+                    in_buf[..n].to_vec()
+                  };
+                  if tx.send(data).is_err() {
+                    break;
                   }
-                  out
-                } else {
-                  in_buf[..n].to_vec()
-                };
-                if tx.send(data).is_err() {
-                  break;
-                }
-              },
+                },
+              }
             }
           }
-        }
-      });
+        });
+      } else {
+        drop(tx);
+      }
       let listener = if cfg.listen {
         Some(Self::bind_listener(cfg)?)
       } else {

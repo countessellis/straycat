@@ -1,6 +1,7 @@
 use std::{
   env::{self,consts::FAMILY},
   fmt,
+  fs
 };
 use url::Url;
 
@@ -26,9 +27,11 @@ pub struct StrayConfig {
   pub web_method:  String,
   pub web_head:    bool,
   pub headers:     Vec<(String, String)>,
+  pub data:        Vec<u8>,
   pub binary:      bool,
   pub show_frames: bool,
   pub crlf:        bool,
+  pub no_stdin:    bool,
   pub disconnect:  i64,
   pub verbose:     bool,
   pub pretty:      bool,
@@ -59,6 +62,7 @@ impl fmt::Display for StrayConfig {
     Binary:            {}
     Show Frames:       {}
     CRLF:              {}
+    No STDIN:          {}
     Disconnect on EOF: {}
     Verbose:           {}
     Pretty:            {}
@@ -86,6 +90,7 @@ impl fmt::Display for StrayConfig {
   self.binary,
   self.show_frames,
   self.crlf,
+  self.no_stdin,
   self.disconnect,
   self.verbose,
   self.pretty,
@@ -96,9 +101,9 @@ impl fmt::Display for StrayConfig {
 
 
 impl StrayConfig {
-  pub fn from_config(config: &Config) -> Self {
+  pub fn from_config(config: &Config) -> Result<Self,String> {
     log::info!("Building a config to catch a stray cat.");
-    Self {
+    Ok(Self {
       target: {
         let target = config.get("target");
         if target.contains("://") {
@@ -251,6 +256,23 @@ impl StrayConfig {
         web_head.to_lowercase().parse::<bool>().unwrap_or(DEFAULT_STRAY_WEB_HEAD)
       },
       headers: Vec::new(),
+      data: {
+        let data: String = config.get("data");
+        if data.starts_with("@") {
+          if let Some(data) = data.strip_prefix("@") {
+            match fs::exists(&data) {
+              Ok(true) => match fs::read(&data) {
+                Ok(data) => data,
+                Err(err) => return Err(format!("--data: Error when reading file: {}",err)),
+              },
+              Ok(false) => return Err(format!("--data: File {} not found",data)),
+              Err(err) => return Err(format!("--data: Error when reading file: {}",err)),
+            }
+          } else { return Err(format!("--data: Error when parsing data")) }
+        } else {
+          data.into_bytes()
+        }
+      },
       binary: {
         let binary: String = config.get("stray_ws_binary");
         binary.to_lowercase().parse::<bool>().unwrap_or(DEFAULT_STRAY_WS_BINARY)
@@ -262,6 +284,10 @@ impl StrayConfig {
       crlf: {
         let crlf: String = config.get("stray_crlf");
         crlf.to_lowercase().parse::<bool>().unwrap_or(DEFAULT_STRAY_CRLF)
+      },
+      no_stdin: {
+        let no_stdin: String = config.get("stray_no_stdin");
+        no_stdin.to_lowercase().parse::<bool>().unwrap_or(DEFAULT_STRAY_NO_STDIN)
       },
       disconnect: {
         let disconnect: String = config.get("stray_disconnect");
@@ -275,7 +301,7 @@ impl StrayConfig {
         let pretty: String = config.get("pretty");
         pretty.to_lowercase().parse::<bool>().unwrap_or(DEFAULT_STRAY_PRETTY)
       },
-    }
+    })
   }
 }
 
