@@ -59,7 +59,7 @@ Options:
 
  Stray Websockets Flags and Options:
 
-  --ws                                 Places in Websocket mode.
+  --ws                                 Places in Websocket mode, needed for listening for stray websocket requests, also works with IP or hostname for target.
   --binary                             For websocket requests, end data as binary instead of text.
   --show-frames                        For websocket requests, prefix received frames with metadate.
 

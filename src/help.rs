@@ -52,7 +52,7 @@ impl fmt::Display for Help {
       format!(""),
       format!(" Stray Websockets Flags and Options:"),
       format!(""),
-      format!("  --ws                                 Places in Websocket mode."),
+      format!("  --ws                                 Places in Websocket mode, needed for listening for stray websocket requests, also works with IP or hostname for target."),
       format!("  --binary                             For websocket requests, end data as binary instead of text."),
       format!("  --show-frames                        For websocket requests, prefix received frames with metadate."),
       format!(""),
