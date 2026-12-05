@@ -5,17 +5,20 @@ use std::{
   time::{Duration,Instant},
 };
 use tungstenite::{
+  accept_hdr,
   client,
   client::IntoClientRequest,
+  handshake::server::{Request,Response},
   http::header::{HeaderName, HeaderValue},
+  error::ProtocolError,
   Error as WsError,
   Message,
   WebSocket,
 };
 
+use crate::straysocket::StraySocket;
 use crate::straystream::StrayStream;
-
-use crate::strayconfig::*;
+use crate::strayconfig::StrayConfig;
 
 ///////////// StrayWebSocket
 
@@ -47,92 +50,119 @@ impl StrayWebSocket {
   }
   
   pub(crate) fn run(cfg: &StrayConfig) -> Result<(), Box<dyn std::error::Error>> {
-    let mut socket = Self::connect(&cfg)?;
-    log::info!("Playing with a stray websocket.");
-    socket.get_ref().set_read_timeout(Some(Duration::from_millis(20)))?;
-    let (tx,rx) = unbounded::<Vec<u8>>();
-    if !cfg.data.is_empty() {
-      let _ = tx.send(cfg.data.clone());
-    }
+    let listener = if cfg.listen { Some(StrayStream::bind_listener(cfg)?) } else { None };
+    let (tx, rx) = unbounded::<Vec<u8>>();
+    let mut stdin_closed = cfg.no_stdin;
     if !cfg.no_stdin {
+      let tx_stdin = tx.clone();
       thread::spawn(move || {
         let stdin = io::stdin();
         for line in stdin.lock().lines() {
           match line {
             Ok(text) => {
-              if tx.send(text.into_bytes()).is_err() { break; }
+              if tx_stdin.send(text.into_bytes()).is_err() { break; }
             },
             Err(_) => break,
           }
         }
       });
-    } else {
-      drop(tx);
     }
-    let mut eof_at: Option<Instant> = None;
-    'ws: loop {
-      loop {
-        match rx.try_recv() {
-          Ok(bytes) => {
-            let msg = if cfg.binary {
-              Message::Binary(bytes.into())
+    drop(tx);
+    loop {
+      let mut socket = match listener {
+        Some(ref l) => Self::accept(l,cfg)?,
+        None => Self::connect(cfg)?,
+      };
+      log::info!("Playing with a stray websocket.");
+      socket.get_ref().set_read_timeout(Some(Duration::from_millis(20)))?;
+      if !cfg.data.is_empty() {
+        let msg = if cfg.binary {
+          Message::Binary(cfg.data.clone().into())
+        } else {
+          Message::Text(String::from_utf8_lossy(&cfg.data).into_owned().into())
+        };
+        socket.send(msg)?;
+      }
+      let mut eof_at: Option<Instant> = if stdin_closed { Some(Instant::now()) } else { None };
+      'ws: loop {
+        loop {
+          match rx.try_recv() {
+            Ok(bytes) => {
+              let msg = if cfg.binary {
+                Message::Binary(bytes.into())
+              } else {
+                Message::Text(String::from_utf8_lossy(&bytes).into_owned().into())
+              };
+              socket.send(msg)?;
+            },
+            Err(TryRecvError::Empty) => break,
+            Err(TryRecvError::Disconnected) => {
+              stdin_closed = true;
+              if cfg.disconnect == 0 {
+                let _ = socket.close(None);
+                let _ = socket.flush();
+                break 'ws;
+              }
+              if cfg.disconnect > 0 && eof_at.is_none() {
+                eof_at = Some(Instant::now());
+              }
+              break;
+            },
+          }
+        }
+        if let Some(t) = eof_at {
+          if cfg.disconnect >= 0 && t.elapsed() >= Duration::from_secs(cfg.disconnect as u64) {
+            let _ = socket.close(None);
+            let _ = socket.flush();
+            break 'ws;
+          }
+        }
+        match socket.read() {
+          Ok(Message::Text(text)) => {
+            if cfg.show_frames { eprintln!("[TEXT {}B]", text.len()); }
+            if cfg.pretty {
+              println!("{}",Self::format_json_stream(&text));
             } else {
-              Message::Text(String::from_utf8_lossy(&bytes).into_owned().into())
-            };
-            socket.send(msg)?;
-          },
-          Err(TryRecvError::Empty) => break,
-          Err(TryRecvError::Disconnected) => {
-            if cfg.disconnect == 0 {
-              let _ = socket.close(None);
-              let _ = socket.flush();
-              break 'ws;
+              println!("{text}");
             }
-            if cfg.disconnect > 0 && eof_at.is_none() {
-              eof_at = Some(Instant::now());
+          },
+          Ok(Message::Binary(data)) => {
+            if cfg.show_frames { eprintln!("[BINARY {}B]", data.len()); }
+            let mut stdout = io::stdout().lock();
+            stdout.write_all(&data)?;
+            stdout.flush()?;
+          },
+          Ok(Message::Ping(data)) => if cfg.show_frames { eprintln!("[PING {}B]", data.len()); },
+          Ok(Message::Pong(data)) => if cfg.show_frames { eprintln!("[PONG {}B]", data.len()); },
+          Ok(Message::Close(frame)) => {
+            if cfg.show_frames {
+              match frame {
+                Some(ref cf) => eprintln!("[CLOSE {} {}]", u16::from(cf.code), cf.reason),
+                None => eprintln!("[CLOSE]"),
+              }
             }
             break;
           },
-        }
-      }
-      if let Some(t) = eof_at {
-        if cfg.disconnect >= 0 && t.elapsed() >= Duration::from_secs(cfg.disconnect as u64) {
-          let _ = socket.close(None);
-          let _ = socket.flush();
-          break 'ws;
-        }
-      }
-      match socket.read() {
-        Ok(Message::Text(text)) => {
-          if cfg.show_frames { eprintln!("[TEXT {}B]", text.len()); }
-          if cfg.pretty {
-            println!("{}",Self::format_json_stream(&text));
-          } else {
-            println!("{text}");
-          }
-        },
-        Ok(Message::Binary(data)) => {
-          if cfg.show_frames { eprintln!("[BINARY {}B]", data.len()); }
-          let mut stdout = io::stdout().lock();
-          stdout.write_all(&data)?;
-          stdout.flush()?;
-        },
-        Ok(Message::Ping(data)) => if cfg.show_frames { eprintln!("[PING {}B]", data.len()); },
-        Ok(Message::Pong(data)) => if cfg.show_frames { eprintln!("[PONG {}B]", data.len()); },
-        Ok(Message::Close(frame)) => {
-          if cfg.show_frames {
-            match frame {
-              Some(ref cf) => eprintln!("[CLOSE {} {}]", u16::from(cf.code), cf.reason),
-              None => eprintln!("[CLOSE]"),
+          Ok(Message::Frame(_)) => if cfg.show_frames { eprintln!("[FRAME]"); },
+          Err(WsError::Io(ref e)) if e.kind() == ErrorKind::WouldBlock || e.kind() == ErrorKind::TimedOut => {},
+          Err(WsError::ConnectionClosed)|Err(WsError::Protocol(ProtocolError::ResetWithoutClosingHandshake)) => {
+            if cfg.show_frames { eprintln!("[CLOSED]"); }
+            break;
+          },
+          Err(WsError::Io(ref e)) if cfg.listen && matches!(e.kind(),ErrorKind::ConnectionReset|ErrorKind::ConnectionAborted|ErrorKind::BrokenPipe) => {
+            if cfg.show_frames { eprintln!("[CLOSED]"); }
+            break;
+          },
+          Err(e) => {
+            if cfg.listen && cfg.keep_open {
+              if cfg.verbose { eprintln!("Client error: {e}"); }
+              break;
             }
-          }
-          break;
-        },
-        Ok(Message::Frame(_)) => if cfg.show_frames { eprintln!("[FRAME]"); },
-        Err(WsError::Io(ref e)) if e.kind() == ErrorKind::WouldBlock || e.kind() == ErrorKind::TimedOut => {},
-        Err(WsError::ConnectionClosed) => break,
-        Err(e) => return Err(e.into()),
+            return Err(e.into());
+          },
+        }
       }
+      if !cfg.listen || !cfg.keep_open { break; }
     }
     Ok(())
   }
@@ -147,5 +177,38 @@ impl StrayWebSocket {
       }
     }
     if out.is_empty() { raw.to_string() } else { out.join("\n") }
+  }
+
+  pub(crate) fn accept(listener: &StraySocket, cfg: &StrayConfig) -> Result<WebSocket<StrayStream>, Box<dyn std::error::Error>> {
+    let stream = StrayStream::accept_stream(listener)?;
+    log::info!("Connected: {}", stream);
+    if cfg.verbose {
+      eprintln!("Connected: {}", stream);
+      stream.print_cert();
+    }
+    let ws = accept_hdr(stream, |req: &Request, mut resp: Response| {
+      if cfg.verbose {
+        eprintln!("{:?} {} HTTP/1.1", req.method(), req.uri());
+        for (key, value) in req.headers() {
+          eprintln!("< {}: {}", key, value.to_str().unwrap_or("<binary>"));
+        }
+      }
+      for (key, value) in &cfg.headers {
+        if let (Ok(name), Ok(val)) = (
+          HeaderName::from_bytes(key.as_bytes()),
+          HeaderValue::from_str(value),
+        ) {
+          resp.headers_mut().append(name, val);
+        }
+      }
+      if cfg.verbose {
+        eprintln!("HTTP/1.1 {}", resp.status());
+        for (key, value) in resp.headers() {
+          eprintln!("> {}: {}", key, value.to_str().unwrap_or("<binary>"));
+        }
+      }
+      Ok(resp)
+    }).map_err(|e| e.to_string())?;
+    Ok(ws)
   }
 }
