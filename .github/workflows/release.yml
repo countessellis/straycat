@@ -38,20 +38,25 @@ jobs:
           tool: cargo-zigbuild
 
       - name: Build release binary
-        run: cargo zigbuild --release --target ${{ matrix.target }}
+        run: cargo zigbuild --release --bins --target ${{ matrix.target }}
 
-      - name: Prepare Standalone Binary
+      - name: Prepare Standalone Binaries
         run: |
-          cp target/${{ matrix.target }}/release/straycat straycat-linux-${{ matrix.target }}
-          sha256sum straycat-linux-${{ matrix.target }} > straycat-linux-${{ matrix.target }}.sha256
-
+          mkdir -p dist
+          for src in src/bin/*.rs; do
+            bin=$(basename "$src" .rs)
+            cp "target/${{ matrix.target }}/release/${bin}" "dist/${bin}-linux-${{ matrix.target }}"
+          done
+          cd dist
+          for f in *; do
+            sha256sum "$f" > "${f}.sha256"
+          done
 
       - name: Upload Linux artifacts
         uses: actions/upload-artifact@v4
         with:
           name: linux-${{ matrix.target }}
-          path: |
-            straycat-linux-${{ matrix.target }}*
+          path: dist/*
 
   publish:
     name: Publish GitHub Release
