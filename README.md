@@ -7,7 +7,7 @@
 
 An network and protocol troubleshooting utility in the spirit of netcat but with wider application.
 
-Currently, for connection, it support TCP, streams, TCP over TLS streams, websockets with and without TLS, HTTP with and without TLS, and all of the above over UNIX sockets. For listening, it support unencrypted TCP and HTTP, over TCP or UNIX sockets.
+Currently, for connection, it support TCP, streams, TCP over TLS streams, websockets with and without TLS, HTTP with and without TLS, all of the above over UNIX sockets, and UDP datagrams. For listening, it support unencrypted TCP, UDP, and HTTP and Websockets over TCP or UNIX sockets.
 
 General approach is to keep the short (single hyphen) options that are in common with netcat compatible with original or BSD netcat, curl like options compatible with long (double hyphen) options of curl, and other options in ways not to conflict with compatibility of the others.
 
