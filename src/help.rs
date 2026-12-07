@@ -34,6 +34,7 @@ impl fmt::Display for Help {
       format!("  -q <SECONDS>                         Disconnect <SECONDS> after EOF instead of staying connected (default behaviour)."),
       format!("  -s <ADDR>                            Specify the source IP, in IPv4 or IPv6."),
       format!("  -U <PATH>                            Specify a UNIX socket file instead of a network connection."),
+      format!("  -u                                   Use UDP instead of TCP."),
       format!("  -v                                   Output verbose output for connection."),
       format!("  -w <TIME> | --timeout <TIME>         Timeout while waiting to connect or connection is idle. Supports suffixes (m - minutes, s - seconds, ms - milliseconds), seconds default."),
       format!(""),

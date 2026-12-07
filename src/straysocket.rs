@@ -107,7 +107,16 @@ impl StraySocket {
     Ok(Self::Unix(socket))
   }
 
-  pub fn bind_tcp(cfg: &StrayConfig) -> Result<Self, Box<dyn std::error::Error>> {
+  #[cfg(unix)]
+  pub fn connect_unix_datagram<P: AsRef<Path>>(path: P) -> Result<Self, Box<dyn std::error::Error>> {
+    let addr = SockAddr::unix(path)?;
+    let socket = Socket::new(Domain::UNIX, Type::DGRAM, None)?;
+    let _ = socket.bind(&SockAddr::unix("")?);
+    socket.connect(&addr)?;
+    Ok(Self::Unix(socket))
+  }
+
+  fn resolve_bind_addr(cfg: &StrayConfig) -> Result<(SocketAddr, bool), Box<dyn std::error::Error>> {
     let mut dual_stack = false;
     let bind_addr: SocketAddr = if let Some(ref source) = cfg.source {
       let mut addr: SocketAddr = source.parse()?;
@@ -121,17 +130,25 @@ impl StraySocket {
       if addr.port() == 0 && cfg.port != 0 { addr.set_port(cfg.port); }
       addr
     } else if !cfg.target.is_empty() {
-      (cfg.target.as_str(),cfg.port) .to_socket_addrs()?.find(|addr| match cfg.ip_version {
+      (cfg.target.as_str(), cfg.port)
+        .to_socket_addrs()?
+        .find(|addr| match cfg.ip_version {
           4 => addr.is_ipv4(),
           6 => addr.is_ipv6(),
           _ => true,
-        }).ok_or("No matching IPv4/IPv6 bind address found")?
+        })
+        .ok_or("No matching IPv4/IPv6 bind address found")?
     } else if cfg.ip_version == 4 {
       SocketAddr::new(Ipv4Addr::UNSPECIFIED.into(), cfg.port)
     } else {
       dual_stack = cfg.ip_version == 0;
       SocketAddr::new(Ipv6Addr::UNSPECIFIED.into(), cfg.port)
     };
+    Ok((bind_addr, dual_stack))
+  }
+
+  pub fn bind_tcp(cfg: &StrayConfig) -> Result<Self, Box<dyn std::error::Error>> {
+    let (bind_addr, dual_stack) = Self::resolve_bind_addr(cfg)?;
     let domain = Domain::for_address(bind_addr);
     let listener = Socket::new(domain, Type::STREAM, Some(Protocol::TCP))?;
     if dual_stack { let _ = listener.set_only_v6(false); }
@@ -141,6 +158,18 @@ impl StraySocket {
     log::info!("Listening on TCP {bind_addr}...");
     if cfg.verbose { eprintln!("Listening on TCP {bind_addr}..."); }
     Ok(Self::Tcp(listener))
+  }
+
+  pub fn bind_udp(cfg: &StrayConfig) -> Result<Self, Box<dyn std::error::Error>> {
+    let (bind_addr, dual_stack) = Self::resolve_bind_addr(cfg)?;
+    let domain = Domain::for_address(bind_addr);
+    let socket = Socket::new(domain, Type::DGRAM, Some(Protocol::UDP))?;
+    if dual_stack { let _ = socket.set_only_v6(false); }
+    socket.set_reuse_address(true)?;
+    socket.bind(&bind_addr.into())?;
+    log::info!("Listening on UDP {bind_addr}...");
+    if cfg.verbose { eprintln!("Listening on UDP {bind_addr}..."); }
+    Ok(Self::Udp(socket))
   }
 
   #[cfg(unix)]
@@ -154,6 +183,18 @@ impl StraySocket {
     log::info!("Listening on UNIX {}...", path_ref.display());
     if verbose { eprintln!("Listening on UNIX {}...", path_ref.display()); }
     Ok(Self::Unix(listener))
+  }
+
+  #[cfg(unix)]
+  pub fn bind_unix_datagram<P: AsRef<Path>>(path: P, verbose: bool) -> Result<Self, Box<dyn std::error::Error>> {
+    let path_ref = path.as_ref();
+    if path_ref.exists() { let _ = std::fs::remove_file(path_ref); }
+    let addr = SockAddr::unix(path_ref)?;
+    let socket = Socket::new(Domain::UNIX, Type::DGRAM, None)?;
+    socket.bind(&addr)?;
+    log::info!("Listening on UNIX datagram {}...", path_ref.display());
+    if verbose { eprintln!("Listening on UNIX datagram {}...", path_ref.display()); }
+    Ok(Self::Unix(socket))
   }
 
   pub fn accept(&self) -> Result<Self, Box<dyn std::error::Error>> {

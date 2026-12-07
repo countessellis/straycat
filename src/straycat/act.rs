@@ -2,6 +2,7 @@ use super::StrayCat;
 
 use crate::help::Help;
 use crate::strayconfig::StrayConfig;
+use crate::straydatagram::StrayDatagram;
 use crate::straystream::StrayStream;
 use crate::straywebserver::StrayWebServer;
 use crate::straywebsocket::StrayWebSocket;
@@ -28,6 +29,8 @@ impl StrayCat {
       StrayWebServer::run(&config)
     } else if config.ws {
       StrayWebSocket::run(&config)
+    } else if config.udp {
+      StrayDatagram::run(&config)
     } else {
       StrayStream::run(&config)
     };
@@ -36,6 +39,8 @@ impl StrayCat {
         "webserver"
       } else if config.ws {
         "websocket"
+      } else if config.udp {
+        "datagram"
       } else {
         "stream"
       };

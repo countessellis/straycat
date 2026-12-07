@@ -45,6 +45,7 @@ pub(crate) const DEFAULT_STRAY_PRETTY:         bool     = false;
 pub(crate) const DEFAULT_STRAY_IP_VERSION:     u8       = 0;
 pub(crate) const DEFAULT_STRAY_SECURE:         bool     = false;
 pub(crate) const DEFAULT_STRAY_LISTEN:         bool     = false;
+pub(crate) const DEFAULT_STRAY_UDP:            bool     = false;
 pub(crate) const DEFAULT_STRAY_HTTP:           bool     = false;
 pub(crate) const DEFAULT_STRAY_WS:             bool     = false;
 pub(crate) const DEFAULT_STRAY_KEEP_OPEN:      bool     = false;

@@ -41,6 +41,7 @@ Options:
   -q <SECONDS>                         Disconnect <SECONDS> after EOF instead of staying connected (default behaviour).
   -s <ADDR>                            Specify the source IP, in IPv4 or IPv6.
   -U <PATH>                            Specify a UNIX socket file instead of a network connection.
+  -u                                   Use UDP instead of TCP.
   -v                                   Output verbose output for connection.
   -w <TIME> | --timeout <TIME>         Timeout while waiting to connect or connection is idle. Supports suffixes (m - minutes, s - seconds, ms - milliseconds), seconds default.
 

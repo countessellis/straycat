@@ -52,6 +52,7 @@ pub(crate) fn init() -> Config {
       ("-q".to_string(),ConfigFlag::new("stray_disconnect",true,None)),
       ("-s".to_string(),ConfigFlag::new("source_addr",true,None)),
       ("-U".to_string(),ConfigFlag::new("stray_unix_socket",true,None)),
+      ("-u".to_string(),ConfigFlag::new("udp",false,Some("true"))),
       ("-v".to_string(),ConfigFlag::new("stray_verbose",false,Some("true"))),
       ("-w".to_string(),ConfigFlag::new("timeout",true,None)),
     ]),

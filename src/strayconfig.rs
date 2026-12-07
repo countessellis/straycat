@@ -22,6 +22,7 @@ pub struct StrayConfig {
   pub unix:        Option<String>,
   pub secure:      bool,
   pub listen:      bool,
+  pub udp:         bool,
   pub http:        bool,
   pub ws:          bool,
   pub keep_open:   bool,
@@ -60,6 +61,7 @@ impl fmt::Display for StrayConfig {
     Unix:                        {}
     Secure:                      {}
     Listen:                      {}
+    UDP (instead of TCP):        {}
     HTTP/HTTPS:                  {}
     Websocket:                   {}
     Keep Open:                   {}
@@ -91,6 +93,7 @@ impl fmt::Display for StrayConfig {
   match self.unix      { Some(ref unix)    => unix.as_str(),    None => "None" },
   self.secure,
   self.listen,
+  self.udp,
   self.http,
   self.ws,
   self.keep_open,
@@ -139,6 +142,17 @@ impl StrayConfig {
         _ => secure,
       }
     };
+    let udp = {
+      let udp = config.get("udp").to_lowercase().parse::<bool>().unwrap_or(false);
+      udp || raw_target.starts_with("udp://")
+    };
+    if udp && (http || ws) {
+      return Err("UDP mode (-u) cannot be combined with HTTP or WebSocket mode".to_string());
+    }
+    if udp && secure {
+      return Err("TLS (--secure) is not supported with UDP mode (-u)".to_string());
+    }
+    let raw_target = raw_target.strip_prefix("udp://").unwrap_or(&raw_target).to_string();
     let unix = {
       let strip_unix = |s: &str| { s.strip_prefix("unix://") .or_else(|| s.strip_prefix("unix:")) .unwrap_or(s) .to_string() };
       let unix = config.get("stray_unix_socket");
@@ -234,6 +248,7 @@ impl StrayConfig {
         let listen: String = config.get("stray_listen");
         listen.to_lowercase().parse::<bool>().unwrap_or(DEFAULT_STRAY_LISTEN)
       },
+      udp: udp,
       http: http,
       ws: ws,
       keep_open: {
