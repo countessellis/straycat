@@ -4,7 +4,7 @@ license = "MIT"
 authors = ["Bethany Davis <ellis@despoena.com>"]
 description = "A network and protocol troubleshooting utility in the spirit of netcat but with wider application."
 repository = "https://github.com/countessellis/straycat"
-version = "0.1.0"
+version = "1.0.0"
 edition = "2024"
 default-run = "straycat"
 
