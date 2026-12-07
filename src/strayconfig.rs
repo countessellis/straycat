@@ -1,7 +1,8 @@
 use std::{
   env::{self,consts::FAMILY},
   fmt,
-  fs
+  fs,
+  time::Duration,
 };
 use url::Url;
 
@@ -22,7 +23,7 @@ pub struct StrayConfig {
   pub secure:      bool,
   pub listen:      bool,
   pub http:        bool,
-  pub ws:        bool,
+  pub ws:          bool,
   pub keep_open:   bool,
   pub execute:     Option<String>,
   pub exec_args:   Option<String>,
@@ -35,6 +36,8 @@ pub struct StrayConfig {
   pub crlf:        bool,
   pub no_stdin:    bool,
   pub disconnect:  i64,
+  pub delay:       Option<Duration>,
+  pub timeout:     Option<Duration>,
   pub verbose:     bool,
   pub pretty:      bool,
 }
@@ -49,27 +52,29 @@ impl fmt::Display for StrayConfig {
             Stray Config 
   -----------------------------------
 
-    Target:            {}
-    URL:               {}
-    Port:              {}
-    IP Version:        {}
-    Source:            {}
-    Unix:              {}
-    Secure:            {}
-    Listen:            {}
-    HTTP/HTTPS:        {}
-    Websocket:         {}
-    Keep Open:         {}
-    Execute:           {} {}
-    Web Method:        {}
-    Web Head:          {}
-    Binary:            {}
-    Show Frames:       {}
-    CRLF:              {}
-    No STDIN:          {}
-    Disconnect on EOF: {}
-    Verbose:           {}
-    Pretty:            {}
+    Target:                      {}
+    URL:                         {}
+    Port:                        {}
+    IP Version:                  {}
+    Source:                      {}
+    Unix:                        {}
+    Secure:                      {}
+    Listen:                      {}
+    HTTP/HTTPS:                  {}
+    Websocket:                   {}
+    Keep Open:                   {}
+    Execute:                     {} {}
+    Web Method:                  {}
+    Web Head:                    {}
+    Binary:                      {}
+    Show Frames:                 {}
+    CRLF:                        {}
+    No STDIN:                    {}
+    Disconnect on EOF:           {}
+    Send/Receive Delay Interval: {}
+    Connect/idle timeout:        {}
+    Verbose:                     {}
+    Pretty:                      {}
 
     Headers:
 
@@ -98,6 +103,8 @@ impl fmt::Display for StrayConfig {
   self.crlf,
   self.no_stdin,
   self.disconnect,
+  match self.delay     { Some(ref delay) => format!("{:?}", delay), None => "None".to_string() },
+  match self.timeout   { Some(ref timeout) => format!("{:?}", timeout), None => "None".to_string() },
   self.verbose,
   self.pretty,
   headers,
@@ -125,7 +132,7 @@ impl StrayConfig {
       }
     };
     let secure = {
-      let secure = Some(config.get("tls")).filter(|tls| !tls.is_empty()).or_else(|| Some(config.get("secure")).filter(|s| !s.is_empty())).map(|s| s.to_lowercase().parse::<bool>().unwrap_or(DEFAULT_STRAY_SECURE)).unwrap_or(false);
+      let secure = Some(config.get("tls")).filter(|tls| !tls.is_empty()).or_else(|| Some(config.get("stray_secure")).filter(|s| !s.is_empty())).map(|s| s.to_lowercase().parse::<bool>().unwrap_or(DEFAULT_STRAY_SECURE)).unwrap_or(false);
       match raw_target.as_str() {
         t if t.starts_with("http://") || t.starts_with("ws://") => false,
         t if t.starts_with("https://") || t.starts_with("wss://") => true,
@@ -195,14 +202,30 @@ impl StrayConfig {
         ip_version.to_lowercase().parse::<u8>().unwrap_or(DEFAULT_STRAY_IP_VERSION)
       },
       source: {
-        let mut addr: String = config.get("source_addr");
+        let addr: String = config.get("source_addr");
         let port: String = config.get("source_port");
-        if addr.contains("::") { addr = format!("[{}]",addr); }
-        match (addr.is_empty(),port.is_empty()) {
-          (false,false) => Some(format!("{}:{}",addr,port)),
-          (true,false) => Some(format!("0.0.0.0:{}",port)),
-          (false,true) => Some(format!("{}:0",addr)),
-          _            => None,
+        if let Ok(sock) = addr.parse::<std::net::SocketAddr>() {
+          if port.is_empty() {
+            Some(sock.to_string())
+          } else {
+            Some(match sock {
+              std::net::SocketAddr::V6(v6) => format!("[{}]:{}",v6.ip(),port),
+              std::net::SocketAddr::V4(v4) => format!("{}:{}",v4.ip(),port),
+            })
+          }
+        } else {
+          let addr = match addr.trim_matches(['[',']']).parse::<std::net::IpAddr>() {
+            Ok(std::net::IpAddr::V6(v6)) => format!("[{v6}]"),
+            Ok(std::net::IpAddr::V4(v4)) => v4.to_string(),
+            Err(_) if addr.contains(':') && !addr.starts_with('[') => format!("[{addr}]"),
+            Err(_) => addr,
+          };
+          match (addr.is_empty(), port.is_empty()) {
+            (false, false) => Some(format!("{addr}:{port}")),
+            (true, false)  => Some(format!("0.0.0.0:{port}")),
+            (false, true)  => Some(format!("{addr}:0")),
+            _              => None,
+          }
         }
       },
       unix: unix,
@@ -220,7 +243,6 @@ impl StrayConfig {
       execute: {
         let mut execute: String = config.get("stray_exec");
         let command: String = config.get("stray_cmd");
-        log::debug!("stray_exec: '{}', stray_cmd: '{}'",execute,command);
         if !execute.is_empty() {
           if let Some(idx) = execute.find(' ') {
             execute.truncate(idx);
@@ -257,7 +279,6 @@ impl StrayConfig {
       exec_args: {  
         let execute: String = config.get("stray_exec");
         let command: String = config.get("stray_cmd");
-        log::debug!("stray_exec: '{}', stray_cmd: '{}'",execute,command);
         if !execute.is_empty() {
           None
         } else if !command.is_empty() { 
@@ -333,15 +354,40 @@ impl StrayConfig {
         let disconnect: String = config.get("stray_disconnect");
         disconnect.to_lowercase().parse::<i64>().unwrap_or(DEFAULT_STRAY_DISCONNECT)
       },
+      delay: {
+        let delay: String = config.get("delay");
+        Self::parse_duration(&delay)
+      },
+      timeout: {
+        let timeout: String = config.get("timeout");
+        Self::parse_duration(&timeout)
+      },
       verbose: {
         let verbose: String = config.get("stray_verbose");
         verbose.to_lowercase().parse::<bool>().unwrap_or(DEFAULT_STRAY_VERBOSE)
       },
       pretty: {
-        let pretty: String = config.get("pretty");
+        let pretty: String = config.get("stray_pretty");
         pretty.to_lowercase().parse::<bool>().unwrap_or(DEFAULT_STRAY_PRETTY)
       },
     })
+  }
+
+  fn parse_duration(duration: &String) -> Option<Duration> {
+    if duration.is_empty() { 
+      None
+    } else {
+      let (duration, factor) = if let Some(n) = duration.strip_suffix("ms") {
+        (n,0.001)
+      } else if let Some(n) = duration.strip_suffix('s') {
+        (n,1.0)
+      } else if let Some(n) = duration.strip_suffix('m') {
+        (n,60.0)
+      } else {
+        (duration.as_str(), 1.0)
+      };
+      duration.trim().parse::<f64>().ok().filter(|value| value.is_finite() && *value > 0.0).and_then(|value| Duration::try_from_secs_f64(value*factor).ok())
+    } 
   }
 }
 

@@ -20,6 +20,8 @@ use crate::straysocket::StraySocket;
 use crate::straystream::StrayStream;
 use crate::strayconfig::StrayConfig;
 
+use crate::defaults::*;
+
 ///////////// StrayWebSocket
 
 pub struct StrayWebSocket;
@@ -55,12 +57,14 @@ impl StrayWebSocket {
     let mut stdin_closed = cfg.no_stdin;
     if !cfg.no_stdin {
       let tx_stdin = tx.clone();
+      let delay = cfg.delay;
       thread::spawn(move || {
         let stdin = io::stdin();
         for line in stdin.lock().lines() {
           match line {
             Ok(text) => {
               if tx_stdin.send(text.into_bytes()).is_err() { break; }
+              if let Some(delay) = delay { thread::sleep(delay); }
             },
             Err(_) => break,
           }
@@ -74,16 +78,32 @@ impl StrayWebSocket {
         None => Self::connect(cfg)?,
       };
       log::info!("Playing with a stray websocket.");
-      socket.get_ref().set_read_timeout(Some(Duration::from_millis(20)))?;
+      socket.get_ref().set_read_timeout(Some(DEFAULT_STRAY_POLL_TIMEOUT))?;
+      socket.get_ref().set_write_timeout(Some(Duration::from_millis(20)))?;
       if !cfg.data.is_empty() {
-        let msg = if cfg.binary {
-          Message::Binary(cfg.data.clone().into())
+        if let Some(delay) = cfg.delay && !cfg.binary {
+          let text = String::from_utf8_lossy(&cfg.data);
+          let lines: Vec<&str> = text.lines().collect();
+          for (i, line) in lines.iter().enumerate() {
+            socket.send(Message::Text((*line).to_owned().into()))?;
+            if i + 1 < lines.len() || !stdin_closed {
+              thread::sleep(delay);
+            }
+          }
         } else {
-          Message::Text(String::from_utf8_lossy(&cfg.data).into_owned().into())
-        };
-        socket.send(msg)?;
+          let msg = if cfg.binary {
+            Message::Binary(cfg.data.clone().into())
+          } else {
+            Message::Text(String::from_utf8_lossy(&cfg.data).into_owned().into())
+          };
+          socket.send(msg)?;
+          if let Some(delay) = cfg.delay && !stdin_closed {
+            thread::sleep(delay);
+          }
+        }
       }
       let mut eof_at: Option<Instant> = if stdin_closed { Some(Instant::now()) } else { None };
+      let mut last_activity = Instant::now();
       'ws: loop {
         loop {
           match rx.try_recv() {
@@ -94,6 +114,7 @@ impl StrayWebSocket {
                 Message::Text(String::from_utf8_lossy(&bytes).into_owned().into())
               };
               socket.send(msg)?;
+              last_activity = Instant::now();
             },
             Err(TryRecvError::Empty) => break,
             Err(TryRecvError::Disconnected) => {
@@ -119,6 +140,7 @@ impl StrayWebSocket {
         }
         match socket.read() {
           Ok(Message::Text(text)) => {
+            last_activity = Instant::now();
             if cfg.show_frames { eprintln!("[TEXT {}B]", text.len()); }
             if cfg.pretty {
               println!("{}",Self::format_json_stream(&text));
@@ -127,13 +149,20 @@ impl StrayWebSocket {
             }
           },
           Ok(Message::Binary(data)) => {
+            last_activity = Instant::now();
             if cfg.show_frames { eprintln!("[BINARY {}B]", data.len()); }
             let mut stdout = io::stdout().lock();
             stdout.write_all(&data)?;
             stdout.flush()?;
           },
-          Ok(Message::Ping(data)) => if cfg.show_frames { eprintln!("[PING {}B]", data.len()); },
-          Ok(Message::Pong(data)) => if cfg.show_frames { eprintln!("[PONG {}B]", data.len()); },
+          Ok(Message::Ping(data)) => if cfg.show_frames {
+            last_activity = Instant::now();
+            eprintln!("[PING {}B]", data.len());
+          },
+          Ok(Message::Pong(data)) => if cfg.show_frames {
+            last_activity = Instant::now();
+            eprintln!("[PONG {}B]", data.len());
+          },
           Ok(Message::Close(frame)) => {
             if cfg.show_frames {
               match frame {
@@ -161,6 +190,12 @@ impl StrayWebSocket {
             return Err(e.into());
           },
         }
+        if let Some(timeout) = cfg.timeout && last_activity.elapsed() >= timeout {
+          if cfg.show_frames { eprintln!("[TIMEOUT]"); }
+          let _ = socket.close(None);
+          let _ = socket.flush();
+          break 'ws;
+        }
       }
       if !cfg.listen || !cfg.keep_open { break; }
     }
@@ -181,6 +216,9 @@ impl StrayWebSocket {
 
   pub(crate) fn accept(listener: &StraySocket, cfg: &StrayConfig) -> Result<WebSocket<StrayStream>, Box<dyn std::error::Error>> {
     let stream = StrayStream::accept_stream(listener)?;
+    let io_timeout = cfg.timeout.unwrap_or(DEFAULT_STRAY_LISTEN_TIMEOUT);
+    stream.set_read_timeout(Some(io_timeout))?;
+    stream.set_write_timeout(Some(io_timeout))?;
     log::info!("Connected: {}", stream);
     if cfg.verbose {
       eprintln!("Connected: {}", stream);

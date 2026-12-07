@@ -2,7 +2,7 @@ use socket2::{Domain,Protocol,SockAddr,Socket,Type};
 use std::{
   fmt,
   io::{self,Read,Write},
-  net::{Ipv6Addr,SocketAddr,TcpStream,ToSocketAddrs,UdpSocket},
+  net::{Ipv4Addr,Ipv6Addr,SocketAddr,TcpStream,ToSocketAddrs,UdpSocket},
   path::Path,
 };
 #[cfg(unix)]
@@ -22,66 +22,79 @@ pub enum StraySocket {
 }
 
 impl StraySocket {
-  pub fn connect_tcp(cfg: &StrayConfig) -> Result<Self, Box<dyn std::error::Error>> {
-    let mut addrs = (cfg.target.as_str(),cfg.port).to_socket_addrs()?.filter(|addr| match cfg.ip_version {
-      4 => addr.is_ipv4(),
-      6 => addr.is_ipv6(),
-      _ => true,
-    });
-    if let Some(ref source) = cfg.source {
-      let mut local_addr: SocketAddr = source.parse()?;
-      if cfg.ip_version == 6 && local_addr.ip().is_unspecified() && local_addr.is_ipv4() {
+  fn resolve_addrs(cfg: &StrayConfig) -> Result<Vec<SocketAddr>, Box<dyn std::error::Error>> {
+    let addrs: Vec<SocketAddr> = (cfg.target.as_str(),cfg.port).to_socket_addrs()?.filter(|addr| match cfg.ip_version {
+        4 => addr.is_ipv4(),
+        6 => addr.is_ipv6(),
+        _ => true,
+      }).collect();
+    if addrs.is_empty() {
+      return Err(format!("No matching address found for {}", cfg.target).into());
+    }
+    Ok(addrs)
+  }
+
+  fn resolve_endpoints(cfg: &StrayConfig) -> Result<(Option<SocketAddr>,Vec<SocketAddr>),Box<dyn std::error::Error>> {
+    let addrs = Self::resolve_addrs(cfg)?;
+    let Some(ref source) = cfg.source else { return Ok((None, addrs)); };
+    let mut local_addr: SocketAddr = source.parse()?;
+    if !local_addr.ip().is_unspecified() && ((cfg.ip_version == 4 && !local_addr.is_ipv4()) || (cfg.ip_version == 6 && !local_addr.is_ipv6())) {
+      return Err(format!("Source address {local_addr} does not match IPv{}", cfg.ip_version).into());
+    }
+    if local_addr.ip().is_unspecified() {
+      let target = addrs[0];
+      if target.is_ipv6() && local_addr.is_ipv4() {
         local_addr = SocketAddr::new(Ipv6Addr::UNSPECIFIED.into(), local_addr.port());
       }
-      if (cfg.ip_version == 4 && !local_addr.is_ipv4()) || (cfg.ip_version == 6 && !local_addr.is_ipv6()) {
-        return Err(format!("Source address {local_addr} does not match IPv{}", cfg.ip_version).into());
-      }
-      let remote_addr = addrs.find(|addr| addr.is_ipv4() == local_addr.is_ipv4()).ok_or("No matching IPv4/IPv6 remote address found for source address")?;
-      let domain = Domain::for_address(local_addr);
-      let socket = Socket::new(domain,Type::STREAM,Some(Protocol::TCP))?;
-      socket.set_reuse_address(true)?;
-      socket.bind(&local_addr.into())?;
-      socket.connect(&remote_addr.into())?;
-      Ok(Self::Tcp(socket))
+      let matching: Vec<SocketAddr> = addrs.into_iter().filter(|addr| addr.is_ipv4() == local_addr.is_ipv4()).collect();
+      Ok((Some(local_addr), matching))
     } else {
-      let mut last_err = None;
-      for remote_addr in addrs {
-        let domain = Domain::for_address(remote_addr);
-        let socket = Socket::new(domain,Type::STREAM,Some(Protocol::TCP))?;
-        match socket.connect(&remote_addr.into()) {
-          Ok(()) => return Ok(Self::Tcp(socket)),
-          Err(e) => last_err = Some(e),
-        }
+      let matching: Vec<SocketAddr> = addrs.into_iter().filter(|addr| addr.is_ipv4() == local_addr.is_ipv4()).collect();
+      if matching.is_empty() {
+        return Err("No matching IPv4/IPv6 remote address found for source address".into());
       }
-      Err(last_err.map(|e| -> Box<dyn std::error::Error> { e.into() }).unwrap_or_else(|| format!("No matching address found for {}", cfg.target).into()))
+      Ok((Some(local_addr), matching))
     }
   }
 
+  pub fn connect_tcp(cfg: &StrayConfig) -> Result<Self,Box<dyn std::error::Error>> {
+    let (local_addr, remote_addrs) = Self::resolve_endpoints(cfg)?;
+    let mut last_err = None;
+    for remote_addr in remote_addrs {
+      let domain = Domain::for_address(remote_addr);
+      let socket = Socket::new(domain, Type::STREAM, Some(Protocol::TCP))?;
+      if let Some(local) = local_addr {
+        socket.set_reuse_address(true)?;
+        socket.bind(&local.into())?;
+      }
+      let res = match cfg.timeout {
+        Some(timeout) => socket.connect_timeout(&remote_addr.into(), timeout),
+        None => socket.connect(&remote_addr.into()),
+      };
+      match res {
+        Ok(()) => return Ok(Self::Tcp(socket)),
+        Err(err) => last_err = Some(err),
+      }
+    }
+    Err(
+      last_err.map(|err| -> Box<dyn std::error::Error> { err.into() }).unwrap_or_else(|| format!("No matching address found for {}", cfg.target).into()),
+    )
+  }
+
   pub fn connect_udp(cfg: &StrayConfig) -> Result<Self, Box<dyn std::error::Error>> {
-    let mut addrs = (cfg.target.as_str(),cfg.port).to_socket_addrs()?.filter(|addr| match cfg.ip_version {
-      4 => addr.is_ipv4(),
-      6 => addr.is_ipv6(),
-      _ => true,
+    let (local_addr, remote_addrs) = Self::resolve_endpoints(cfg)?;
+    let remote_addr = remote_addrs[0];
+    let local = local_addr.unwrap_or_else(|| {
+      if remote_addr.is_ipv6() {
+        SocketAddr::new(Ipv6Addr::UNSPECIFIED.into(), 0)
+      } else {
+        SocketAddr::new(Ipv4Addr::UNSPECIFIED.into(), 0)
+      }
     });
-    let local_addr: SocketAddr = if let Some(ref source) = cfg.source {
-      let mut addr: SocketAddr = source.parse()?;
-      if cfg.ip_version == 6 && addr.ip().is_unspecified() && addr.is_ipv4() {
-        addr = SocketAddr::new(Ipv6Addr::UNSPECIFIED.into(), addr.port());
-      }
-      if (cfg.ip_version == 4 && !addr.is_ipv4()) || (cfg.ip_version == 6 && !addr.is_ipv6()) {
-        return Err(format!("Source address {addr} does not match IPv{}", cfg.ip_version).into());
-      }
-      addr
-    } else if cfg.ip_version == 6 {
-      SocketAddr::new(Ipv6Addr::UNSPECIFIED.into(), 0)
-    } else {
-      "0.0.0.0:0".parse()?
-    };
-    let remote_addr = addrs.find(|addr| addr.is_ipv4() == local_addr.is_ipv4()).ok_or("No matching IPv4/IPv6 remote address found for UDP socket")?;
     let domain = Domain::for_address(remote_addr);
     let socket = Socket::new(domain, Type::DGRAM, Some(Protocol::UDP))?;
     socket.set_reuse_address(true)?;
-    socket.bind(&local_addr.into())?;
+    socket.bind(&local.into())?;
     socket.connect(&remote_addr.into())?;
     Ok(Self::Udp(socket))
   }
@@ -95,26 +108,33 @@ impl StraySocket {
   }
 
   pub fn bind_tcp(cfg: &StrayConfig) -> Result<Self, Box<dyn std::error::Error>> {
+    let mut dual_stack = false;
     let bind_addr: SocketAddr = if let Some(ref source) = cfg.source {
       let mut addr: SocketAddr = source.parse()?;
-      if cfg.ip_version == 6 && addr.ip().is_unspecified() && addr.is_ipv4() {
+      if !addr.ip().is_unspecified() && ((cfg.ip_version == 4 && !addr.is_ipv4()) || (cfg.ip_version == 6 && !addr.is_ipv6())) {
+        return Err(format!("Source address {addr} does not match IPv{}", cfg.ip_version).into());
+      }
+      if addr.ip().is_unspecified() && addr.is_ipv4() && cfg.ip_version != 4 {
         addr = SocketAddr::new(Ipv6Addr::UNSPECIFIED.into(), addr.port());
+        dual_stack = cfg.ip_version == 0;
       }
       if addr.port() == 0 && cfg.port != 0 { addr.set_port(cfg.port); }
       addr
     } else if !cfg.target.is_empty() {
-      (cfg.target.as_str(),cfg.port).to_socket_addrs()? .find(|addr| match cfg.ip_version {
-        4 => addr.is_ipv4(),
-        6 => addr.is_ipv6(),
-        _ => true,
-      }).ok_or("No matching IPv4/IPv6 bind address found")?
-    } else if cfg.ip_version == 6 {
-      SocketAddr::new(Ipv6Addr::UNSPECIFIED.into(), cfg.port)
+      (cfg.target.as_str(),cfg.port) .to_socket_addrs()?.find(|addr| match cfg.ip_version {
+          4 => addr.is_ipv4(),
+          6 => addr.is_ipv6(),
+          _ => true,
+        }).ok_or("No matching IPv4/IPv6 bind address found")?
+    } else if cfg.ip_version == 4 {
+      SocketAddr::new(Ipv4Addr::UNSPECIFIED.into(), cfg.port)
     } else {
-      SocketAddr::new(std::net::Ipv4Addr::UNSPECIFIED.into(), cfg.port)
+      dual_stack = cfg.ip_version == 0;
+      SocketAddr::new(Ipv6Addr::UNSPECIFIED.into(), cfg.port)
     };
     let domain = Domain::for_address(bind_addr);
     let listener = Socket::new(domain, Type::STREAM, Some(Protocol::TCP))?;
+    if dual_stack { let _ = listener.set_only_v6(false); }
     listener.set_reuse_address(true)?;
     listener.bind(&bind_addr.into())?;
     listener.listen(1)?;

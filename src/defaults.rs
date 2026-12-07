@@ -2,6 +2,9 @@
 
 use log::LevelFilter;
 use env_logger::TimestampPrecision;
+use std::{
+  time::Duration,
+};
 
 use crate::logger::LogTarget;
 
@@ -34,24 +37,26 @@ pub(crate) const DEFAULT_LOG_NO_DEBUG_MODULES: &[&str] = &[
 ];
 
 // Stray Cat Defaults:
-pub(crate) const DEFAULT_MODE:                  &str = "batch";
-pub(crate) const MODE_LIST:                     &[&str] = &[ "batch","interactive","help"];
-pub(crate) const DEFAULT_WAIT:                  u64  = 3;
-pub(crate) const DEFAULT_STRAY_VERBOSE:         bool = false;
-pub(crate) const DEFAULT_STRAY_PRETTY:          bool = false;
-pub(crate) const DEFAULT_STRAY_IP_VERSION:      u8   = 0;
-pub(crate) const DEFAULT_STRAY_SECURE:          bool = false;
-pub(crate) const DEFAULT_STRAY_LISTEN:          bool = false;
-pub(crate) const DEFAULT_STRAY_HTTP:            bool = false;
-pub(crate) const DEFAULT_STRAY_WS:              bool = false;
-pub(crate) const DEFAULT_STRAY_KEEP_OPEN:       bool = false;
-pub(crate) const DEFAULT_STRAY_CRLF:            bool = false;
-pub(crate) const DEFAULT_STRAY_NO_STDIN:        bool = false;
-pub(crate) const DEFAULT_STRAY_DISCONNECT:      i64  = -1;
-pub(crate) const DEFAULT_STRAY_WEB_METHOD:      &str = "GET";
-pub(crate) const DEFAULT_STRAY_WEB_HEAD:        bool = false;
-pub(crate) const DEFAULT_STRAY_WS_BINARY:       bool = false;
-pub(crate) const DEFAULT_STRAY_WS_SHOW_FRAMES:  bool = false;
+pub(crate) const DEFAULT_MODE:                 &str     = "batch";
+pub(crate) const MODE_LIST:                    &[&str]  = &[ "batch","interactive","help"];
+pub(crate) const DEFAULT_WAIT:                 u64      = 3;
+pub(crate) const DEFAULT_STRAY_VERBOSE:        bool     = false;
+pub(crate) const DEFAULT_STRAY_PRETTY:         bool     = false;
+pub(crate) const DEFAULT_STRAY_IP_VERSION:     u8       = 0;
+pub(crate) const DEFAULT_STRAY_SECURE:         bool     = false;
+pub(crate) const DEFAULT_STRAY_LISTEN:         bool     = false;
+pub(crate) const DEFAULT_STRAY_HTTP:           bool     = false;
+pub(crate) const DEFAULT_STRAY_WS:             bool     = false;
+pub(crate) const DEFAULT_STRAY_KEEP_OPEN:      bool     = false;
+pub(crate) const DEFAULT_STRAY_CRLF:           bool     = false;
+pub(crate) const DEFAULT_STRAY_NO_STDIN:       bool     = false;
+pub(crate) const DEFAULT_STRAY_DISCONNECT:     i64      = -1;
+pub(crate) const DEFAULT_STRAY_LISTEN_TIMEOUT: Duration = Duration::from_secs(5);
+pub(crate) const DEFAULT_STRAY_POLL_TIMEOUT:   Duration = Duration::from_millis(20);
+pub(crate) const DEFAULT_STRAY_WEB_METHOD:     &str     = "GET";
+pub(crate) const DEFAULT_STRAY_WEB_HEAD:       bool     = false;
+pub(crate) const DEFAULT_STRAY_WS_BINARY:      bool     = false;
+pub(crate) const DEFAULT_STRAY_WS_SHOW_FRAMES: bool     = false;
 
 // Splash:
 pub(crate) const SPLASH_COLOUR: u8    = 95;

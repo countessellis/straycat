@@ -6,6 +6,8 @@ use url::Url;
 use crate::strayconfig::StrayConfig;
 use crate::straystream::StrayStream;
 
+use crate::defaults::*;
+
 ///////////// StrayWebServer
 
 pub struct StrayWebServer;
@@ -23,8 +25,6 @@ impl StrayWebServer {
       Some(port) => format!("{}:{}",cfg.target,port),
       None => cfg.target.clone(),
     };
-    let mut body = Vec::new();
-    if !io::stdin().is_terminal() { io::stdin().read_to_end(&mut body)?; }
     let mut method = cfg.web_method.trim().to_ascii_uppercase();
     if method.is_empty() { method = if cfg.web_head { "HEAD".to_string() } else { "GET".to_string() }; }
     let is_head = cfg.web_head || method == "HEAD";
@@ -34,6 +34,9 @@ impl StrayWebServer {
     }
     if !body.is_empty() && method == "GET" { method = "POST".to_string(); }
     let mut stream = StrayStream::connect(cfg)?;
+    let io_timeout = cfg.timeout.unwrap_or(DEFAULT_STRAY_LISTEN_TIMEOUT*2);
+    stream.set_read_timeout(Some(io_timeout))?;
+    stream.set_write_timeout(Some(io_timeout))?;
     log::info!("Connected: {stream}");
     if cfg.verbose {
       eprintln!("Connected: {stream}");
@@ -167,6 +170,9 @@ impl StrayWebServer {
   }
 
   fn handle_client(stream: &mut StrayStream, cfg: &StrayConfig, payload: &[u8]) -> Result<(),Box<dyn std::error::Error>> {
+    let io_timeout = cfg.timeout.unwrap_or(DEFAULT_STRAY_LISTEN_TIMEOUT);
+    stream.set_read_timeout(Some(io_timeout))?;
+    stream.set_write_timeout(Some(io_timeout))?;
     let mut req_buf = Vec::with_capacity(1024);
     let mut chunk = [0u8; 1024];
     let header_end = loop {

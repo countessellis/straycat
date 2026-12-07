@@ -18,6 +18,8 @@ use crate::straycmd::StrayCmd;
 use crate::strayconfig::StrayConfig;
 use crate::straysocket::StraySocket;
 
+use crate::defaults::*;
+
 ///////////// StrayStream
 
 pub enum StrayStream {
@@ -40,6 +42,17 @@ impl StrayStream {
       StrayStream::UnixTls(s) => s.get_ref().set_read_timeout(timeout),
     }
   }
+
+  pub fn set_write_timeout(&self, timeout: Option<Duration>) -> io::Result<()> {
+    match self {
+      StrayStream::Tcp(stream) => stream.set_write_timeout(timeout),
+      StrayStream::Tls(stream) => stream.get_ref().set_write_timeout(timeout),
+      #[cfg(unix)]
+      StrayStream::Unix(s) => s.set_write_timeout(timeout),
+      #[cfg(unix)]
+      StrayStream::UnixTls(s) => s.get_ref().set_write_timeout(timeout),
+    }           
+  } 
 }
 
 impl Read for StrayStream {
@@ -174,7 +187,8 @@ impl StrayStream {
             stream.print_cert();
           }
           let _ = stream.set_nodelay(true);
-          stream.set_read_timeout(Some(Duration::from_millis(15)))?;
+          stream.set_read_timeout(Some(DEFAULT_STRAY_POLL_TIMEOUT))?;
+          stream.set_write_timeout(cfg.timeout)?;
           let stream = Arc::new(Mutex::new(stream));
           let stream_in = Arc::clone(&stream);
           let in_handle = thread::spawn(move || -> io::Result<()> {
@@ -244,47 +258,63 @@ impl StrayStream {
         }
       }
     } else {
-      if !cfg.data.is_empty() {
-        let data: Vec<u8> = if cfg.crlf {
-          let mut data = Vec::with_capacity(cfg.data.len() + 16);
-          for b in cfg.data.clone() {
-            if b == b'\n' && data.last() != Some(&b'\r') {
-              data.push(b'\r');
-            }
-            data.push(b);
-          }
-          data
-        } else {
-          cfg.data.clone()
-        };
-        let _ = tx.send(data);
-      }
-      if !cfg.no_stdin {
+      if !cfg.data.is_empty() || !cfg.no_stdin {
         thread::spawn({
           let cfg = cfg.clone();
           move || {
-            let mut stdin = io::stdin().lock();
-            let mut in_buf = [0u8; 4096];
-            loop {
-              match stdin.read(&mut in_buf) {
-                Ok(0) | Err(_) => break,
-                Ok(n) => {
-                  let data = if cfg.crlf {
-                    let mut out = Vec::with_capacity(n + 16);
-                    for &b in &in_buf[..n] {
-                      if b == b'\n' && out.last() != Some(&b'\r') {
-                        out.push(b'\r');
-                      }
-                      out.push(b);
-                    }
-                    out
-                  } else {
-                    in_buf[..n].to_vec()
-                  };
-                  if tx.send(data).is_err() {
-                    break;
+            if !cfg.data.is_empty() {
+              let data: Vec<u8> = if cfg.crlf {
+                let mut data = Vec::with_capacity(cfg.data.len() + 16);
+                for &b in &cfg.data {
+                  if b == b'\n' && data.last() != Some(&b'\r') {
+                    data.push(b'\r');
                   }
-                },
+                  data.push(b);
+                }
+                data
+              } else {
+                cfg.data.clone()
+              };
+              if let Some(delay) = cfg.delay {
+                for line in data.split_inclusive(|&b| b == b'\n') {
+                  if tx.send(line.to_vec()).is_err() {
+                    return;
+                  }
+                  thread::sleep(delay);
+                }
+              } else if tx.send(data).is_err() {
+                return;
+              }
+            }
+            if !cfg.no_stdin {
+              let mut stdin = io::stdin().lock();
+              let mut in_buf = [0u8; 4096];
+              loop {
+                match stdin.read(&mut in_buf) {
+                  Ok(0) | Err(_) => break,
+                  Ok(n) => {
+                    let data = if cfg.crlf {
+                      let mut out = Vec::with_capacity(n + 16);
+                      for &b in &in_buf[..n] {
+                        if b == b'\n' && out.last() != Some(&b'\r') {
+                          out.push(b'\r');
+                        }
+                        out.push(b);
+                      }
+                      out
+                    } else {
+                      in_buf[..n].to_vec()
+                    };
+                    if let Some(delay) = cfg.delay {
+                      for line in data.split_inclusive(|&b| b == b'\n') {
+                        if tx.send(line.to_vec()).is_err() { return; }
+                        thread::sleep(delay);
+                      }
+                    } else if tx.send(data).is_err() {
+                      break;
+                    }
+                  },
+                }
               }
             }
           }
@@ -311,23 +341,22 @@ impl StrayStream {
         log::info!("Playing with a stray stream.");
         let _ = stream.set_nodelay(true);
         stream.set_read_timeout(Some(Duration::from_millis(20)))?;
+        stream.set_write_timeout(cfg.timeout)?;
         let mut buf = [0u8; 4096];
         let mut eof_at: Option<Instant> = if stdin_closed { Some(Instant::now()) } else { None };
+        let mut last_activity = Instant::now();
         'conn: loop {
           loop {
             match rx.try_recv() {
               Ok(bytes) => {
                 stream.write_all(&bytes)?;
                 stream.flush()?;
+                last_activity = Instant::now();
               }
               Err(crossbeam_channel::TryRecvError::Empty) => break,
               Err(crossbeam_channel::TryRecvError::Disconnected) => {
-                if cfg.disconnect == 0 {
-                  break 'conn;
-                }
-                if cfg.disconnect > 0 && eof_at.is_none() {
-                  eof_at = Some(Instant::now());
-                }
+                if cfg.disconnect == 0 { break 'conn; }
+                if cfg.disconnect > 0 && eof_at.is_none() { eof_at = Some(Instant::now()); }
                 if !stdin_closed {
                   stdin_closed = true;
                   let _ = stream.shutdown_write();
@@ -344,6 +373,7 @@ impl StrayStream {
           match stream.read(&mut buf) {
             Ok(0) => break,
             Ok(n) => {
+              last_activity = Instant::now();
               let mut stdout = io::stdout().lock();
               stdout.write_all(&buf[..n])?;
               stdout.flush()?;
@@ -351,6 +381,7 @@ impl StrayStream {
             Err(ref err) if err.kind() == ErrorKind::WouldBlock || err.kind() == ErrorKind::TimedOut => {}
             Err(err) => return Err(err.into()),
           }
+          if let Some(timeout) = cfg.timeout && last_activity.elapsed() >= timeout { break; }
         }
         if !(cfg.listen && cfg.keep_open) {
           break;

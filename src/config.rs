@@ -12,8 +12,9 @@ pub(crate) fn init() -> Config {
   let configurator = Configurator {
     defaults: HashMap::from([
       ("ranas".to_string(),util::bin_name()),
-      ("pretty".to_string(),DEFAULT_STRAY_PRETTY.to_string()),
-      ("secure".to_string(),DEFAULT_STRAY_SECURE.to_string()),
+      ("stray_pretty".to_string(),DEFAULT_STRAY_PRETTY.to_string()),
+      ("stray_secure".to_string(),DEFAULT_STRAY_SECURE.to_string()),
+      ("stray_ip_version".to_string(),DEFAULT_STRAY_IP_VERSION.to_string()),
     ]),
     file: None,
     ignore: vec![
@@ -29,6 +30,8 @@ pub(crate) fn init() -> Config {
     ],
     switches: HashMap::from([
       ("--binary".to_string(),ConfigFlag::new("stray_ws_binary",false,Some("true"))),
+      ("--secure".to_string(),ConfigFlag::new("stray_secure",false,Some("true"))),
+      ("--pretty".to_string(),ConfigFlag::new("stray_pretty",false,Some("true"))),
       ("--head".to_string(),ConfigFlag::new("stray_web_head",false,Some("true"))),
       ("--http".to_string(),ConfigFlag::new("stray_http",false,Some("true"))),
       ("--ws".to_string(),ConfigFlag::new("stray_ws",false,Some("true"))),
@@ -41,6 +44,7 @@ pub(crate) fn init() -> Config {
       ("-C".to_string(),ConfigFlag::new("stray_crlf",false,Some("true"))),
       ("-d".to_string(),ConfigFlag::new("stray_no_stdin",false,Some("true"))),
       ("-e".to_string(),ConfigFlag::new("stray_exec",true,None)),
+      ("-i".to_string(),ConfigFlag::new("delay",true,None)),
       ("-k".to_string(),ConfigFlag::new("stray_keep_open",false,Some("true"))),
       ("-l".to_string(),ConfigFlag::new("stray_listen",false,Some("true"))),
       ("-N".to_string(),ConfigFlag::new("stray_disconnect",false,Some("0"))),
@@ -49,6 +53,7 @@ pub(crate) fn init() -> Config {
       ("-s".to_string(),ConfigFlag::new("source_addr",true,None)),
       ("-U".to_string(),ConfigFlag::new("stray_unix_socket",true,None)),
       ("-v".to_string(),ConfigFlag::new("stray_verbose",false,Some("true"))),
+      ("-w".to_string(),ConfigFlag::new("timeout",true,None)),
     ]),
   };
   configurator.to_config()
