@@ -25,7 +25,7 @@ Usage: straycat [(OPTIONS)]
 
 Options:
 
-  Connnection Flags and Options:
+  Connection Flags and Options:
 
   -4                                   Use IPv4 addresses only.
   -6                                   Use IPv6 addresses only.
@@ -33,22 +33,24 @@ Options:
   -c <command>                         Execute the provided command string by spawning the default shell and connect it to the connection.
   -d                                   Disables connecting stdin to connection.
   -e <command>                         Execute the provided command (with no arguments) and connect it to the connection.
+  -i <TIME> | --delay <TIME>           Delay between sending and receiving lines. Supports suffixes (m - minutes, s - seconds, ms - milliseconds), seconds default.
   -k                                   When used with -l, keeps the connection open.
   -l                                   Listen for an incoming connection rather than initiating a connection to a remote host.
   -N                                   Disconnect at EOF instead of staying connected (default behaviour). With this, you can use CTRL-D to end the connection.
-  -p <PORT>                            Specify the source port, 0-65536.
+  -p <PORT>                            Specify the source port, 0-65535.
   -q <SECONDS>                         Disconnect <SECONDS> after EOF instead of staying connected (default behaviour).
   -s <ADDR>                            Specify the source IP, in IPv4 or IPv6.
   -U <PATH>                            Specify a UNIX socket file instead of a network connection.
   -v                                   Output verbose output for connection.
+  -w <TIME> | --timeout <TIME>         Timeout while waiting to connect or connection is idle. Supports suffixes (m - minutes, s - seconds, ms - milliseconds), seconds default.
 
  General Actions Options:
 
   --mode <MODE>                        Mode to run in (default: batch, choices: batch, interactive, help)
-  --target <MODE>                      Target to connect to, either a URL, a hostname, or a hostname:port pair.
-  --port <MODE>                        Target port to connect to.
-  --secure <true/false>                Use TLS to connect (default: false)
-  --pretty <MODE>                      Enable pretty print of JSON coming from target (default: false)
+  --target <TARGET>                    Target to connect to, either a URL, a hostname, or a hostname:port pair.
+  --port <PORT>                        Target port to connect to.
+  --secure                             Use TLS to connect (default: false)
+  --pretty                             Enable pretty print of JSON coming from target (default: false)
   --data <data> | --data @<file>       Data to send. For stray streams, sends then processes as normal. @ with a filename loads data as bytes from a file.
 
  Stray Web Servers Flags and Options:
@@ -60,8 +62,8 @@ Options:
  Stray Websockets Flags and Options:
 
   --ws                                 Places in Websocket mode, needed for listening for stray websocket requests, also works with IP or hostname for target.
-  --binary                             For websocket requests, end data as binary instead of text.
-  --show-frames                        For websocket requests, prefix received frames with metadate.
+  --binary                             For websocket requests, send data as binary instead of text.
+  --show-frames                        For websocket requests, prefix received frames with metadata.
 
  App Level Flags and Options:
 
