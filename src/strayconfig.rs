@@ -6,8 +6,10 @@ use std::{
 };
 use url::Url;
 
-use ellis_std::collections::Config;
-
+use ellis_std::{
+  collections::Config,
+  net::{IpAddr,SocketAddr},
+};
 use crate::defaults::*;
 
 ///////////// StrayWebSocketConfig
@@ -218,19 +220,19 @@ impl StrayConfig {
       source: {
         let addr: String = config.get("source_addr");
         let port: String = config.get("source_port");
-        if let Ok(sock) = addr.parse::<std::net::SocketAddr>() {
+        if let Ok(sock) = addr.parse::<SocketAddr>() {
           if port.is_empty() {
             Some(sock.to_string())
           } else {
             Some(match sock {
-              std::net::SocketAddr::V6(v6) => format!("[{}]:{}",v6.ip(),port),
-              std::net::SocketAddr::V4(v4) => format!("{}:{}",v4.ip(),port),
+              SocketAddr::V6(v6) => format!("[{}]:{}",v6.ip(),port),
+              SocketAddr::V4(v4) => format!("{}:{}",v4.ip(),port),
             })
           }
         } else {
-          let addr = match addr.trim_matches(['[',']']).parse::<std::net::IpAddr>() {
-            Ok(std::net::IpAddr::V6(v6)) => format!("[{v6}]"),
-            Ok(std::net::IpAddr::V4(v4)) => v4.to_string(),
+          let addr = match addr.trim_matches(['[',']']).parse::<IpAddr>() {
+            Ok(IpAddr::V6(v6)) => format!("[{v6}]"),
+            Ok(IpAddr::V4(v4)) => v4.to_string(),
             Err(_) if addr.contains(':') && !addr.starts_with('[') => format!("[{addr}]"),
             Err(_) => addr,
           };

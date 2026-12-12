@@ -2,14 +2,15 @@ use crossbeam_channel::{TryRecvError,unbounded};
 use std::{
   fmt,
   io::{self,Read,Write},
-  net::{SocketAddr,UdpSocket},
   thread,
   time::{Duration,Instant},
 };
 #[cfg(unix)]
 use std::os::fd::OwnedFd;
+
+use ellis_std::net::{SocketAddr,UdpSocket};
 #[cfg(unix)]
-use std::os::unix::net::{SocketAddr as UnixSocketAddr, UnixDatagram};
+use ellis_std::net::{UnixSocketAddr,UnixDatagram};
 
 use crate::strayconfig::StrayConfig;
 use crate::straysocket::StraySocket;

@@ -6,13 +6,14 @@ use openssl::{
 use std::{
   fmt,
   io::{self,ErrorKind,Read,Write},
-  net::{Shutdown,SocketAddr,TcpStream},
   sync::{Arc,Mutex},
   thread,
   time::{Duration,Instant},
 };
+
+use ellis_std::net::{Shutdown,SocketAddr,TcpStream};
 #[cfg(unix)]
-use std::os::unix::net::UnixStream;
+use ellis_std::net::UnixStream;
 
 use crate::straycmd::StrayCmd;
 use crate::strayconfig::StrayConfig;
@@ -516,17 +517,17 @@ impl StrayStream {
 
   pub fn shutdown_write(&mut self) -> io::Result<()> {
     match self {
-      StrayStream::Tcp(stream) => stream.shutdown(std::net::Shutdown::Write),
+      StrayStream::Tcp(stream) => stream.shutdown(Shutdown::Write),
       StrayStream::Tls(stream) => {
         let _ = stream.shutdown();
-        stream.get_ref().shutdown(std::net::Shutdown::Write)
+        stream.get_ref().shutdown(Shutdown::Write)
       }
       #[cfg(unix)]
-      StrayStream::Unix(stream) => stream.shutdown(std::net::Shutdown::Write),
+      StrayStream::Unix(stream) => stream.shutdown(Shutdown::Write),
       #[cfg(unix)]
       StrayStream::UnixTls(stream) => {
         let _ = stream.shutdown();
-        stream.get_ref().shutdown(std::net::Shutdown::Write)
+        stream.get_ref().shutdown(Shutdown::Write)
       }
     }
   }

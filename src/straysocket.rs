@@ -2,13 +2,14 @@ use socket2::{Domain,Protocol,SockAddr,Socket,Type};
 use std::{
   fmt,
   io::{self,Read,Write},
-  net::{Ipv4Addr,Ipv6Addr,SocketAddr,TcpStream,ToSocketAddrs,UdpSocket},
   path::Path,
 };
 #[cfg(unix)]
-use std::os::unix::net::UnixStream;
-#[cfg(unix)]
 use std::os::fd::OwnedFd;
+
+use ellis_std::net::{Ipv4Addr,Ipv6Addr,SocketAddr,TcpStream,ToSocketAddrs,UdpSocket};
+#[cfg(unix)]
+use ellis_std::net::UnixStream;
 
 use crate::strayconfig::*;
 
