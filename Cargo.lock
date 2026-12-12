@@ -233,6 +233,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "ellis-std"
+version = "0.1.0"
+source = "git+https://github.com/countessellis/ellis-std?branch=prime#ddc9d29829bb3455d1b1cefc0e86e63136a4bf64"
+dependencies = [
+ "chrono",
+ "httparse",
+ "log",
+ "tungstenite",
+]
+
+[[package]]
 name = "env_filter"
 version = "2.1.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -952,6 +963,7 @@ version = "1.0.0"
 dependencies = [
  "chrono",
  "crossbeam-channel",
+ "ellis-std",
  "env_logger",
  "log",
  "mimalloc",

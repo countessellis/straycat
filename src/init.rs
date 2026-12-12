@@ -1,4 +1,5 @@
-use crate::collections::Config;
+use ellis_std::collections::Config;
+
 use crate::config;
 
 use crate::help::*;

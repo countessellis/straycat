@@ -2,8 +2,9 @@ use std::{
   env,
 };
 
+use ellis_std::collections::Fields;
+
 use crate::defaults::*;
-use crate::collections::Fields;
 
 pub(crate) fn bin_name() -> String {
   match env::current_exe() {

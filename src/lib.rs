@@ -1,7 +1,6 @@
 pub mod init;
 pub mod logger;
 
-pub mod collections;
 pub mod straycat;
 pub mod straycmd;
 pub mod strayconfig;

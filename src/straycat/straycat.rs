@@ -1,4 +1,4 @@
-use crate::collections::Config;
+use ellis_std::collections::Config;
 
 ///////////// StrayCat
 
