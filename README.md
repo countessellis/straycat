@@ -25,11 +25,11 @@ Usage: straycat [(OPTIONS)]
 
 Options:
 
-  Connection Flags and Options:
+ Connection Flags and Options:
 
   -4                                   Use IPv4 addresses only.
   -6                                   Use IPv6 addresses only.
-  -C                                   Send CRLF as line-ending.
+  -C | --crlf                          Send CRLF as line-ending.
   -c <command>                         Execute the provided command string by spawning the default shell and connect it to the connection.
   -d                                   Disables connecting stdin to connection.
   -e <command>                         Execute the provided command (with no arguments) and connect it to the connection.
@@ -40,6 +40,7 @@ Options:
   -p <PORT>                            Specify the source port, 0-65535.
   -q <SECONDS>                         Disconnect <SECONDS> after EOF instead of staying connected (default behaviour).
   -s <ADDR>                            Specify the source IP, in IPv4 or IPv6.
+  -t | --telnet                        Send RFC 854 DON'T and WON'T responses to RFC 854 DO and WILL requests.
   -U <PATH>                            Specify a UNIX socket file instead of a network connection.
   -u                                   Use UDP instead of TCP.
   -v                                   Output verbose output for connection.
@@ -52,6 +53,7 @@ Options:
   --port <PORT>                        Target port to connect to.
   --secure                             Use TLS to connect (default: false)
   --pretty                             Enable pretty print of JSON coming from target (default: false)
+  --raw                                Disables all format processing for HTTP and enables unmasked frames for websockets, disables --pretty/-C/--crlf (default: false)
   --data <data> | --data @<file>       Data to send. For stray streams, sends then processes as normal. @ with a filename loads data as bytes from a file.
 
  Stray Web Servers Flags and Options:

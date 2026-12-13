@@ -7,6 +7,7 @@ pub mod strayconfig;
 pub mod straydatagram;
 pub mod straysocket;
 pub mod straystream;
+pub mod straytelnet;
 pub mod straywebserver;
 pub mod straywebsocket;
 
@@ -24,5 +25,6 @@ pub use strayconfig::StrayConfig;
 pub use straydatagram::StrayDatagram;
 pub use straysocket::StraySocket;
 pub use straystream::StrayStream;
+pub use straytelnet::StrayTelnet;
 pub use straywebserver::StrayWebServer;
 pub use straywebsocket::StrayWebSocket;

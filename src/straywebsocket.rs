@@ -1,19 +1,19 @@
 use crossbeam_channel::{unbounded,TryRecvError};
 use std::{
-  io::{self, BufRead, ErrorKind, Write},
+  io::{self,BufRead,ErrorKind,Read,Write},
   thread,
   time::{Duration,Instant},
 };
 use tungstenite::{
-  accept_hdr,
-  client,
-  client::IntoClientRequest,
+  accept_hdr_with_config,
+  client::{client_with_config,IntoClientRequest},
   handshake::server::{Request,Response},
   http::header::{HeaderName, HeaderValue},
   error::ProtocolError,
   Error as WsError,
   Message,
   WebSocket,
+  protocol::WebSocketConfig,
 };
 
 use crate::straysocket::StraySocket;
@@ -35,13 +35,14 @@ impl StrayWebSocket {
       let value = HeaderValue::from_str(value)?;
       request.headers_mut().append(name,value);
     }
+    let ws_config: WebSocketConfig = WebSocketConfig::default().accept_unmasked_frames(cfg.raw);
     let stream: StrayStream = StrayStream::connect(&cfg)?;
     log::info!("Connected: {}",stream);
     if cfg.verbose {
       eprintln!("Connected: {}",stream);
       stream.print_cert();
     }
-    let (ws,response) = client(request,stream)?;
+    let (ws,response) = client_with_config(request,stream,Some(ws_config))?;
     if cfg.verbose {
       eprintln!("HTTP/1.1 {}",response.status());
       for (key,value) in response.headers() {
@@ -58,15 +59,31 @@ impl StrayWebSocket {
     if !cfg.no_stdin {
       let tx_stdin = tx.clone();
       let delay = cfg.delay;
+      let binary = cfg.binary;
+      let crlf = cfg.crlf;
       thread::spawn(move || {
-        let stdin = io::stdin();
-        for line in stdin.lock().lines() {
-          match line {
-            Ok(text) => {
-              if tx_stdin.send(text.into_bytes()).is_err() { break; }
-              if let Some(delay) = delay { thread::sleep(delay); }
-            },
-            Err(_) => break,
+        let mut stdin = io::stdin().lock();
+        if binary {
+          let mut buf = [0u8; 4096];
+          loop {
+            match stdin.read(&mut buf) {
+              Ok(0) | Err(_) => break,
+              Ok(n) => {
+                if tx_stdin.send(buf[..n].to_vec()).is_err() { break; }
+                if let Some(delay) = delay { thread::sleep(delay); }
+              }
+            }
+          }
+        } else {
+          for line in stdin.lines() {
+            match line {
+              Ok(mut text) => {
+                if crlf { text.push_str("\r\n"); }
+                if tx_stdin.send(text.into_bytes()).is_err() { break; }
+                if let Some(delay) = delay { thread::sleep(delay); }
+              }
+              Err(_) => break,
+            }
           }
         }
       });
@@ -144,6 +161,10 @@ impl StrayWebSocket {
             if cfg.show_frames { eprintln!("[TEXT {}B]", text.len()); }
             if cfg.pretty {
               println!("{}",Self::format_json_stream(&text));
+            } else if cfg.raw {
+              let mut stdout = io::stdout().lock();
+              stdout.write_all(text.as_bytes())?;
+              stdout.flush()?;
             } else {
               println!("{text}");
             }
@@ -155,13 +176,13 @@ impl StrayWebSocket {
             stdout.write_all(&data)?;
             stdout.flush()?;
           },
-          Ok(Message::Ping(data)) => if cfg.show_frames {
+          Ok(Message::Ping(data)) => {
             last_activity = Instant::now();
-            eprintln!("[PING {}B]", data.len());
+            if cfg.show_frames { eprintln!("[PING {}B]", data.len()); }
           },
-          Ok(Message::Pong(data)) => if cfg.show_frames {
+          Ok(Message::Pong(data)) => {
             last_activity = Instant::now();
-            eprintln!("[PONG {}B]", data.len());
+            if cfg.show_frames { eprintln!("[PONG {}B]", data.len()); }
           },
           Ok(Message::Close(frame)) => {
             if cfg.show_frames {
@@ -215,6 +236,7 @@ impl StrayWebSocket {
   }
 
   pub(crate) fn accept(listener: &StraySocket, cfg: &StrayConfig) -> Result<WebSocket<StrayStream>, Box<dyn std::error::Error>> {
+    let ws_config: WebSocketConfig = WebSocketConfig::default().accept_unmasked_frames(cfg.raw);
     let stream = StrayStream::accept_stream(listener)?;
     let io_timeout = cfg.timeout.unwrap_or(DEFAULT_STRAY_LISTEN_TIMEOUT);
     stream.set_read_timeout(Some(io_timeout))?;
@@ -224,7 +246,7 @@ impl StrayWebSocket {
       eprintln!("Connected: {}", stream);
       stream.print_cert();
     }
-    let ws = accept_hdr(stream, |req: &Request, mut resp: Response| {
+    let ws = accept_hdr_with_config(stream, |req: &Request, mut resp: Response| {
       if cfg.verbose {
         eprintln!("{:?} {} HTTP/1.1", req.method(), req.uri());
         for (key, value) in req.headers() {
@@ -246,7 +268,7 @@ impl StrayWebSocket {
         }
       }
       Ok(resp)
-    }).map_err(|e| e.to_string())?;
+    },Some(ws_config)).map_err(|e| e.to_string())?;
     Ok(ws)
   }
 }

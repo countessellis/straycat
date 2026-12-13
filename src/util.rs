@@ -26,7 +26,7 @@ pub(crate) fn bin_name() -> String {
 pub fn render(template: &str, fields: &Fields) -> String {
   let mut prompt: String = template.to_string();
   for (key,value) in &fields.fields {
-    prompt = prompt.replace(&format!("{{{{{}}}}}",key.to_uppercase()),&value.trim());
+    prompt = prompt.replace(&format!("{{{{{}}}}}",key.to_uppercase()),&value);
   }
   prompt
 }

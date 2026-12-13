@@ -15,9 +15,7 @@ use ellis_std::net::{Shutdown,SocketAddr,TcpStream};
 #[cfg(unix)]
 use ellis_std::net::UnixStream;
 
-use crate::straycmd::StrayCmd;
-use crate::strayconfig::StrayConfig;
-use crate::straysocket::StraySocket;
+use crate::*;
 
 use crate::defaults::*;
 
@@ -192,8 +190,13 @@ impl StrayStream {
           stream.set_write_timeout(cfg.timeout)?;
           let stream = Arc::new(Mutex::new(stream));
           let stream_in = Arc::clone(&stream);
+          let is_telnet: bool = cfg.telnet;
+          let is_raw: bool = cfg.raw;
           let in_handle = thread::spawn(move || -> io::Result<()> {
             let mut buf = [0u8; 8192];
+            let mut telnet = StrayTelnet::new();
+            let mut clean_buf = Vec::with_capacity(4096);
+            let mut reply_buf = Vec::with_capacity(64);
             loop {
               let read_res = {
                 let mut guard = stream_in.lock().unwrap();
@@ -202,8 +205,23 @@ impl StrayStream {
               match read_res {
                 Ok(0) => break,
                 Ok(n) => {
-                  child_stdin.write_all(&buf[..n])?;
-                  child_stdin.flush()?;
+                  if is_telnet && !is_raw {
+                    clean_buf.clear();
+                    reply_buf.clear();
+                    telnet.process(&buf[..n],&mut clean_buf,&mut reply_buf);
+                    if !reply_buf.is_empty() {
+                      let mut guard = stream_in.lock().unwrap();
+                      guard.write_all(&reply_buf)?;
+                      guard.flush()?;
+                    }
+                    if !clean_buf.is_empty() {
+                      child_stdin.write_all(&clean_buf)?;
+                      child_stdin.flush()?;
+                    }
+                  } else {
+                    child_stdin.write_all(&buf[..n])?;
+                    child_stdin.flush()?;
+                  }
                 },
                 Err(e) if matches!(e.kind(), ErrorKind::WouldBlock | ErrorKind::TimedOut) => {
                   thread::sleep(Duration::from_millis(1));
@@ -344,6 +362,9 @@ impl StrayStream {
         stream.set_read_timeout(Some(Duration::from_millis(20)))?;
         stream.set_write_timeout(cfg.timeout)?;
         let mut buf = [0u8; 4096];
+        let mut telnet = StrayTelnet::new();
+        let mut clean_buf = Vec::with_capacity(4096);
+        let mut reply_buf = Vec::with_capacity(64);
         let mut eof_at: Option<Instant> = if stdin_closed { Some(Instant::now()) } else { None };
         let mut last_activity = Instant::now();
         'conn: loop {
@@ -375,9 +396,24 @@ impl StrayStream {
             Ok(0) => break,
             Ok(n) => {
               last_activity = Instant::now();
-              let mut stdout = io::stdout().lock();
-              stdout.write_all(&buf[..n])?;
-              stdout.flush()?;
+              if cfg.telnet && !cfg.raw {
+                clean_buf.clear();
+                reply_buf.clear();
+                telnet.process(&buf[..n], &mut clean_buf, &mut reply_buf);
+                if !reply_buf.is_empty() {
+                  stream.write_all(&reply_buf)?;
+                  stream.flush()?;
+                }
+                if !clean_buf.is_empty() {
+                  let mut stdout = io::stdout().lock();
+                  stdout.write_all(&clean_buf)?;
+                  stdout.flush()?;
+                }
+              } else {
+                let mut stdout = io::stdout().lock();
+                stdout.write_all(&buf[..n])?;
+                stdout.flush()?;
+              }
             }
             Err(ref err) if err.kind() == ErrorKind::WouldBlock || err.kind() == ErrorKind::TimedOut => {}
             Err(err) => return Err(err.into()),

@@ -98,7 +98,7 @@ impl StrayWebServer {
       stdout.flush()?;
       return Ok(());
     }
-    let body = if is_chunked {
+    let body = if is_chunked && !cfg.raw {
       Self::decode_chunked(body_bytes)?
     } else {
       body_bytes.to_vec()
@@ -179,7 +179,14 @@ impl StrayWebServer {
       let n = stream.read(&mut chunk)?;
       if n == 0 { return Ok(()); }
       req_buf.extend_from_slice(&chunk[..n]);
-      if let Some(pos) = req_buf.windows(4).position(|w| w == b"\r\n\r\n") { break pos; }
+      let search_start = req_buf.len().saturating_sub(n + 3);
+      let slice = &req_buf[search_start..];
+      if let Some(pos) = slice.windows(4).position(|w| w == b"\r\n\r\n") {
+        break search_start + pos;
+      }
+      if !cfg.raw && let Some(pos) = slice.windows(2).position(|w| w == b"\n\n") {
+        break search_start + pos;
+      }
       if req_buf.len() > 65_536 { return Err("Request headers too large".into()); }
     };
     let header_str = String::from_utf8_lossy(&req_buf[..header_end]);

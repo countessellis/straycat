@@ -37,12 +37,14 @@ pub struct StrayConfig {
   pub binary:      bool,
   pub show_frames: bool,
   pub crlf:        bool,
+  pub telnet:      bool,
   pub no_stdin:    bool,
   pub disconnect:  i64,
   pub delay:       Option<Duration>,
   pub timeout:     Option<Duration>,
   pub verbose:     bool,
   pub pretty:      bool,
+  pub raw:         bool,
 }
 
 impl fmt::Display for StrayConfig {
@@ -178,6 +180,10 @@ impl StrayConfig {
       format!("{scheme}://{raw_target}")
     } else {
       raw_target.clone()
+    };
+    let raw: bool = {
+      let pretty: String = config.get("stray_raw");
+      pretty.to_lowercase().parse::<bool>().unwrap_or(DEFAULT_STRAY_RAW)
     };
     Ok(Self {
       target: {
@@ -356,12 +362,22 @@ impl StrayConfig {
         binary.to_lowercase().parse::<bool>().unwrap_or(DEFAULT_STRAY_WS_BINARY)
       },
       show_frames: {
-        let show_frames: String = config.get("stray_ws_show_frames");
-        show_frames.to_lowercase().parse::<bool>().unwrap_or(DEFAULT_STRAY_WS_SHOW_FRAMES)
+        if raw { false } else {
+          let show_frames: String = config.get("stray_ws_show_frames");
+          show_frames.to_lowercase().parse::<bool>().unwrap_or(DEFAULT_STRAY_WS_SHOW_FRAMES)
+        }
       },
       crlf: {
-        let crlf: String = config.get("stray_crlf");
-        crlf.to_lowercase().parse::<bool>().unwrap_or(DEFAULT_STRAY_CRLF)
+        if raw { false } else {
+          let crlf: String = config.get("stray_crlf");
+          crlf.to_lowercase().parse::<bool>().unwrap_or(DEFAULT_STRAY_CRLF)
+        }
+      },
+      telnet: {
+        if raw { false } else {
+          let pretty: String = config.get("stray_telnet");
+          pretty.to_lowercase().parse::<bool>().unwrap_or(DEFAULT_STRAY_TELNET)
+        }
       },
       no_stdin: {
         let no_stdin: String = config.get("stray_no_stdin");
@@ -384,9 +400,12 @@ impl StrayConfig {
         verbose.to_lowercase().parse::<bool>().unwrap_or(DEFAULT_STRAY_VERBOSE)
       },
       pretty: {
-        let pretty: String = config.get("stray_pretty");
-        pretty.to_lowercase().parse::<bool>().unwrap_or(DEFAULT_STRAY_PRETTY)
+        if raw { false } else {
+          let pretty: String = config.get("stray_pretty");
+          pretty.to_lowercase().parse::<bool>().unwrap_or(DEFAULT_STRAY_PRETTY)
+        }
       },
+      raw: raw,
     })
   }
 

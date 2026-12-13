@@ -50,6 +50,7 @@ pub(crate) const DEFAULT_STRAY_HTTP:           bool     = false;
 pub(crate) const DEFAULT_STRAY_WS:             bool     = false;
 pub(crate) const DEFAULT_STRAY_KEEP_OPEN:      bool     = false;
 pub(crate) const DEFAULT_STRAY_CRLF:           bool     = false;
+pub(crate) const DEFAULT_STRAY_TELNET:         bool     = false;
 pub(crate) const DEFAULT_STRAY_NO_STDIN:       bool     = false;
 pub(crate) const DEFAULT_STRAY_DISCONNECT:     i64      = -1;
 pub(crate) const DEFAULT_STRAY_LISTEN_TIMEOUT: Duration = Duration::from_secs(5);
@@ -58,6 +59,7 @@ pub(crate) const DEFAULT_STRAY_WEB_METHOD:     &str     = "GET";
 pub(crate) const DEFAULT_STRAY_WEB_HEAD:       bool     = false;
 pub(crate) const DEFAULT_STRAY_WS_BINARY:      bool     = false;
 pub(crate) const DEFAULT_STRAY_WS_SHOW_FRAMES: bool     = false;
+pub(crate) const DEFAULT_STRAY_RAW:            bool     = false;
 
 // Splash:
 pub(crate) const SPLASH_COLOUR: u8    = 95;
