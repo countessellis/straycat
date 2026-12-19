@@ -1,8 +1,9 @@
 use std::fmt;
 
-use ellis_std::collections::{Config,Fields,HashMap};
-
-use crate::util;
+use ellis_std::{
+  collections::{Config,Fields,HashMap},
+  util,
+};
 
 use crate::defaults::*;
 

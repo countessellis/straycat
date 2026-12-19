@@ -16,7 +16,6 @@ pub(crate) mod defaults;
 pub(crate) mod help;
 pub(crate) mod mode;
 pub(crate) mod splash;
-pub(crate) mod util;
 pub(crate) mod version;
 
 pub use straycat::StrayCat;
