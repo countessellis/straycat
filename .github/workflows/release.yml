@@ -40,16 +40,16 @@ jobs:
       - name: Build release binary
         run: cargo zigbuild --release --bins --target ${{ matrix.target }}
 
-      - name: Prepare Standalone Binaries
+      - name: Prepare Standalone Binary
         run: |
+          RELEASE_DIR="target/${{ matrix.target }}/release"
           mkdir -p dist
-          for src in src/bin/*.rs; do
-            bin=$(basename "$src" .rs)
-            cp "target/${{ matrix.target }}/release/${bin}" "dist/${bin}-linux-${{ matrix.target }}"
-          done
-          cd dist
-          for f in *; do
-            sha256sum "$f" > "${f}.sha256"
+          for dep_file in "$RELEASE_DIR"/*.d; do
+            bin_name=$(basename "$dep_file" .d)
+            if [ -f "$RELEASE_DIR/$bin_name" ] && [ -x "$RELEASE_DIR/$bin_name" ]; then
+              cp "$RELEASE_DIR/$bin_name" "dist/${bin_name}-linux-${{ matrix.target }}"
+              (cd dist && sha256sum "${bin_name}-linux-${{ matrix.target }}" > "${bin_name}-linux-${{ matrix.target }}.sha256")
+            fi
           done
 
       - name: Upload Linux artifacts
