@@ -16,7 +16,7 @@ path = "src/lib.rs"
 crossbeam-channel = "0.5"
 env_logger = "0.11"
 log = "0.4"
-mimalloc = "0.1"
+mimalloc = { version = "0.1", features = ["secure", "override"] }
 nu-ansi-term = "0.50"
 regex = "1.13"
 openssl = { version = "0.10", features = ["vendored"] }

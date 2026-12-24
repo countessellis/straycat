@@ -125,14 +125,14 @@ impl StrayConfig {
     log::info!("Building a config to catch a stray cat.");
     let raw_target: String = config.get("target");
     let http = {
-      let http = config.get("stray_http").to_lowercase().parse::<bool>().unwrap_or(DEFAULT_STRAY_HTTP);
+      let http = config.get_as_bool("stray_http").unwrap_or(DEFAULT_STRAY_HTTP);
       match raw_target.as_str() {
         t if t.starts_with("http://") || t.starts_with("https://") => true,
         _ => http,
       }
     };
     let ws = {
-      let ws = config.get("stray_ws").to_lowercase().parse::<bool>().unwrap_or(DEFAULT_STRAY_WS);
+      let ws = config.get_as_bool("stray_ws").unwrap_or(DEFAULT_STRAY_WS);
       match raw_target.as_str() {
         t if t.starts_with("ws://") || t.starts_with("wss://") => true,
         _ => ws,
@@ -181,10 +181,7 @@ impl StrayConfig {
     } else {
       raw_target.clone()
     };
-    let raw: bool = {
-      let pretty: String = config.get("stray_raw");
-      pretty.to_lowercase().parse::<bool>().unwrap_or(DEFAULT_STRAY_RAW)
-    };
+    let raw: bool = config.get_as_bool("stray_raw").unwrap_or(DEFAULT_STRAY_RAW);
     Ok(Self {
       target: {
         if unix.is_some() && (raw_target.is_empty() || raw_target.starts_with("unix:")) {
@@ -208,21 +205,16 @@ impl StrayConfig {
           0
         } else if normalized_url.contains("://") {
           match Url::parse(&normalized_url) {
-            Ok(url) => url.port_or_known_default().unwrap_or_else(|| {
-              config.get("port").parse::<u16>().unwrap_or(0)
-            }),
-            Err(_) => config.get("port").parse::<u16>().unwrap_or(0),
+            Ok(url) => url.port_or_known_default().unwrap_or_else(|| { config.get_as_u64("port").unwrap_or(0) as u16 }),
+            Err(_) => config.get_as_u64("port").unwrap_or(0) as u16,
           }
-        } else if let Some((_, port)) = normalized_url.rsplit_once(':') && !port.is_empty() && port.chars().all(|c| c.is_ascii_digit()) {
+        } else if let Some((_,port)) = normalized_url.rsplit_once(':') && !port.is_empty() && port.chars().all(|c| c.is_ascii_digit()) {
           port.parse::<u16>().unwrap_or(0)
         } else {
-          config.get("port").parse::<u16>().unwrap_or(0)
+          config.get_as_u64("port").unwrap_or(0) as u16
         }
       },
-      ip_version: {
-        let ip_version: String = config.get("stray_ip_version");
-        ip_version.to_lowercase().parse::<u8>().unwrap_or(DEFAULT_STRAY_IP_VERSION)
-      },
+      ip_version: match config.get_as_u64("stray_ip_version") { Some(4) => 4, Some(6) => 6, _ => DEFAULT_STRAY_IP_VERSION, },
       source: {
         let addr: String = config.get("source_addr");
         let port: String = config.get("source_port");
@@ -252,17 +244,11 @@ impl StrayConfig {
       },
       unix: unix,
       secure: secure,
-      listen: {
-        let listen: String = config.get("stray_listen");
-        listen.to_lowercase().parse::<bool>().unwrap_or(DEFAULT_STRAY_LISTEN)
-      },
+      listen: config.get_as_bool("stray_listen").unwrap_or(DEFAULT_STRAY_LISTEN),
       udp: udp,
       http: http,
       ws: ws,
-      keep_open: {
-        let keep_open: String = config.get("stray_keep_open");
-        keep_open.to_lowercase().parse::<bool>().unwrap_or(DEFAULT_STRAY_KEEP_OPEN)
-      },
+      keep_open: config.get_as_bool("stray_keep_open").unwrap_or(DEFAULT_STRAY_KEEP_OPEN),
       execute: {
         let mut execute: String = config.get("stray_exec");
         let command: String = config.get("stray_cmd");
@@ -331,14 +317,8 @@ impl StrayConfig {
           }
         } else { None }
       },
-      web_method: {
-        let web_method: String = config.get("request");
-        if web_method.is_empty() { DEFAULT_STRAY_WEB_METHOD.to_string() } else { web_method }
-      },
-      web_head: {
-        let web_head: String = config.get("stray_web_head");
-        web_head.to_lowercase().parse::<bool>().unwrap_or(DEFAULT_STRAY_WEB_HEAD)
-      },
+      web_method: config.get_as_string("request").unwrap_or(DEFAULT_STRAY_WEB_METHOD.to_string()),
+      web_head: config.get_as_bool("stray_web_head").unwrap_or(DEFAULT_STRAY_WEB_HEAD),
       headers: Vec::new(),
       data: {
         let data: String = config.get("data");
@@ -357,54 +337,16 @@ impl StrayConfig {
           data.into_bytes()
         }
       },
-      binary: {
-        let binary: String = config.get("stray_ws_binary");
-        binary.to_lowercase().parse::<bool>().unwrap_or(DEFAULT_STRAY_WS_BINARY)
-      },
-      show_frames: {
-        if raw { false } else {
-          let show_frames: String = config.get("stray_ws_show_frames");
-          show_frames.to_lowercase().parse::<bool>().unwrap_or(DEFAULT_STRAY_WS_SHOW_FRAMES)
-        }
-      },
-      crlf: {
-        if raw { false } else {
-          let crlf: String = config.get("stray_crlf");
-          crlf.to_lowercase().parse::<bool>().unwrap_or(DEFAULT_STRAY_CRLF)
-        }
-      },
-      telnet: {
-        if raw { false } else {
-          let pretty: String = config.get("stray_telnet");
-          pretty.to_lowercase().parse::<bool>().unwrap_or(DEFAULT_STRAY_TELNET)
-        }
-      },
-      no_stdin: {
-        let no_stdin: String = config.get("stray_no_stdin");
-        no_stdin.to_lowercase().parse::<bool>().unwrap_or(DEFAULT_STRAY_NO_STDIN)
-      },
-      disconnect: {
-        let disconnect: String = config.get("stray_disconnect");
-        disconnect.to_lowercase().parse::<i64>().unwrap_or(DEFAULT_STRAY_DISCONNECT)
-      },
-      delay: {
-        let delay: String = config.get("delay");
-        Self::parse_duration(&delay)
-      },
-      timeout: {
-        let timeout: String = config.get("timeout");
-        Self::parse_duration(&timeout)
-      },
-      verbose: {
-        let verbose: String = config.get("stray_verbose");
-        verbose.to_lowercase().parse::<bool>().unwrap_or(DEFAULT_STRAY_VERBOSE)
-      },
-      pretty: {
-        if raw { false } else {
-          let pretty: String = config.get("stray_pretty");
-          pretty.to_lowercase().parse::<bool>().unwrap_or(DEFAULT_STRAY_PRETTY)
-        }
-      },
+      binary: config.get_as_bool("stray_ws_binary").unwrap_or(DEFAULT_STRAY_WS_BINARY),
+      show_frames: if raw { false } else { config.get_as_bool("stray_ws_show_frames").unwrap_or(DEFAULT_STRAY_WS_SHOW_FRAMES) },
+      crlf: if raw { false } else { config.get_as_bool("stray_crlf").unwrap_or(DEFAULT_STRAY_CRLF) },
+      telnet: if raw { false } else { config.get_as_bool("stray_telnet").unwrap_or(DEFAULT_STRAY_TELNET) },
+      no_stdin: config.get_as_bool("stray_no_stdin").unwrap_or(DEFAULT_STRAY_NO_STDIN),
+      disconnect: config.get_as_i64("stray_disconnect").unwrap_or(DEFAULT_STRAY_DISCONNECT),
+      delay: Self::parse_duration(&config.get("delay")),
+      timeout: Self::parse_duration(&config.get("timeout")),
+      verbose: config.get_as_bool("stray_verbose").unwrap_or(DEFAULT_STRAY_VERBOSE),
+      pretty: if raw { false } else { config.get_as_bool("stray_pretty").unwrap_or(DEFAULT_STRAY_PRETTY) },
       raw: raw,
     })
   }
